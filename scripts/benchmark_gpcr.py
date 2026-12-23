@@ -17,7 +17,7 @@ from rdkit import Chem
 
 from kagiichi.library import DEFAULT_LIBRARY, read_library
 from kagiichi.receptor import write_receptor
-from kagiichi.runs import MANIFEST, geometry_miss, verify_prediction
+from kagiichi.runs import MANIFEST, check_empty_prediction, geometry_miss, verify_prediction
 
 
 @dataclass(frozen=True)
@@ -171,6 +171,7 @@ def read_sites(directory: Path) -> list[Site]:
     # An all-rejected pilot has no sites.csv. Retain its denominator in the
     # diagnostic metrics, while --gate still requires a complete prediction.
     manifest = directory / MANIFEST
+    run = None
     if manifest.exists():
         run = json.loads(manifest.read_text(encoding="utf-8"))
         if geometry_miss(run, directory):
@@ -184,6 +185,8 @@ def read_sites(directory: Path) -> list[Site]:
             raise ValueError(f"{directory.name}: prediction incomplete or failed. Check {manifest}")
     fields = {"X", "Y", "Z", "DX", "DY", "DZ"}
     rows = _read_csv(directory / "sites.csv", fields | {"rank"})
+    if not rows and run is not None:
+        check_empty_prediction(run, directory)
     sites = []
     for rank, row in enumerate(rows[: max(TOP_K)], 1):
         if int(row["rank"]) != rank:

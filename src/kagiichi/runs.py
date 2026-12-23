@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 from .batches import load_batch
+from .matcha import POSES
 
 MANIFEST = "run_manifest.json"
 
@@ -27,21 +28,36 @@ def geometry_miss(state, out: Path):
             return False
     if state.get("completed") != state.get("total") or state.get("total") != sum(counts.values()):
         return False
-    # Old checkpoints can conflate a failed stereo variant with a rejected one.
-    # Do not guess the error category from an unstructured message.
-    status = out / "fragment_status.csv"
-    if "variant_counts" not in state and status.exists():
-        with status.open(encoding="utf-8", newline="") as stream:
-            for row in csv.DictReader(stream):
-                if (
-                    row["status"] == "geometry_rejected"
-                    and int(row["variants"]) > 1
-                    and row["reason"]
-                ):
-                    raise ValueError(
-                        f"{out.name}: ambiguous legacy stereo failure. Rerun prediction."
-                    )
+    check_empty_prediction(state, out)
     return True
+
+
+def check_empty_prediction(state, out: Path):
+    """Never report a failed inference as evidence that a receptor lacks a site."""
+    if state.get("variant_counts", {}).get("inference_failed"):
+        raise ValueError(f"{out.name}: inference failures in empty prediction")
+    status = out / "fragment_status.csv"
+    if not status.is_file():
+        raise ValueError(f"Missing {status}. Cannot verify empty prediction.")
+    observed = Counter()
+    with status.open(encoding="utf-8", newline="") as stream:
+        for row in csv.DictReader(stream, strict=True):
+            outcome = row.get("status")
+            observed[outcome] += 1
+            if outcome == "inference_failed":
+                raise ValueError(f"{out.name}: inference failures in empty prediction")
+            # Older runs could classify a numerical failure or a failed sibling
+            # variant as a geometry rejection. Ambiguous records need a rerun.
+            reason = row.get("reason") or ""
+            if outcome == "geometry_rejected" and f"nonfinite={POSES}" in reason:
+                raise ValueError(f"{out.name}: no finite coordinates. Rerun prediction.")
+            if "variant_counts" not in state and (
+                outcome == "partial"
+                or (outcome == "geometry_rejected" and row.get("variants") != "1" and reason)
+            ):
+                raise ValueError(f"{out.name}: ambiguous legacy stereo failure. Rerun prediction.")
+    if not observed or observed != state.get("counts"):
+        raise ValueError(f"{out.name}: fragment status counts differ from manifest")
 
 
 def digest(path):
@@ -101,6 +117,8 @@ def verify_reports(out, state, *, require_hashes=True):
 def verify_prediction(out: Path, run: dict, rows, receptor_hash: str, source: Path | None):
     """Bind scored exports to their receptor, original run and ordered fragment IDs."""
     verify_reports(out, run)
+    if run["sites"] == 0:
+        check_empty_prediction(run, out)
     if run.get("receptor_sha256") != receptor_hash or digest(out / "receptor.pdb") != receptor_hash:
         raise ValueError("Receptor does not match benchmark input")
     if "source_manifest_sha256" in run:
@@ -123,9 +141,17 @@ def verify_prediction(out: Path, run: dict, rows, receptor_hash: str, source: Pa
         source, original = out, run
 
     counts = Counter()
+    variants = Counter()
+    has_variant_status = True
     accepted = 0
     for rec in verified_records(source, original, rows):
         counts[rec["status"]] += 1
         accepted += rec["valid_poses"]
+        if "variant_status" in rec:
+            variants.update(rec["variant_status"].values())
+        else:
+            has_variant_status = False
+    if (variants if has_variant_status else None) != run.get("variant_counts"):
+        raise ValueError("Checkpoint variant counts differ from manifest")
     if not accepted or accepted != run.get("accepted_poses") or counts != run.get("counts"):
         raise ValueError("Checkpoint results differ from manifest")

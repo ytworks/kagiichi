@@ -147,7 +147,12 @@ class GateTests(unittest.TestCase):
                         file.write_bytes(raw)
         manifest = self.last / cli.MANIFEST
         run = json.loads(manifest.read_text())
-        for key, value in (("reports", {}), ("sites", 1), ("batches", [])):
+        for key, value in (
+            ("reports", {}),
+            ("sites", 1),
+            ("batches", []),
+            ("variant_counts", {"inference_failed": 25}),
+        ):
             with self.subTest(key=key):
                 manifest.write_text(json.dumps({**run, key: value}))
                 self.gate(self.original)

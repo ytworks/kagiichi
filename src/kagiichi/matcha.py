@@ -23,6 +23,9 @@ def _valid_poses(mol: Chem.Mol, positions: np.ndarray, checks: dict):
         raise ValueError("Matcha geometry result count does not match the number of poses")
     # NaN is truthy in Python. Only an explicit pass counts as evidence.
     passed = {key: np.equal(values, True) for key, values in flags.items()}
+    evaluated = [passed[key] | np.equal(values, False) for key, values in flags.items()]
+    if not np.logical_and.reduce(evaluated).any():
+        raise ValueError("No pose has a complete set of geometry results")
     failures = [f"{key}={int((~mask).sum())}" for key, mask in passed.items() if not mask.all()]
     poses = []
     for index, xyz in enumerate(positions):
@@ -88,9 +91,7 @@ class MatchaBackend:
             )
             positions = positions[np.isfinite(positions).all(axis=(1, 2))]
             if not len(positions):
-                accepted[key] = []
-                self.rejections[key] = f"nonfinite={POSES}"
-                continue
+                raise ValueError(f"No finite Matcha coordinates (nonfinite={POSES})")
             checks = self._runner.geometry(key, protein, ligand, positions)
             accepted[key], failures = _valid_poses(ligand.orig_mol, positions, checks)
             if not accepted[key]:

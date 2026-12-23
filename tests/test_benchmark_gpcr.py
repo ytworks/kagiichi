@@ -123,6 +123,10 @@ class BenchmarkTests(unittest.TestCase):
 
     def test_all_geometrically_rejected_is_a_miss_but_incomplete_run_is_an_error(self):
         (self.out / "sites.csv").unlink()
+        (self.out / "fragment_status.csv").write_text(
+            "id,status,variants,valid_poses,reason\n"
+            + "".join(f"Z{i},geometry_rejected,1,0,\n" for i in range(64))
+        )
         manifest = self.out / "run_manifest.json"
         run = {
             "state": "no_valid_poses",

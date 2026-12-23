@@ -11,6 +11,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+from rdkit import Chem
+
 from kagiichi import cli
 from kagiichi.library import DEFAULT_LIBRARY, read_library
 from scripts import benchmark_gpcr as benchmark
@@ -135,5 +137,41 @@ class EmptyRunTests(unittest.TestCase):
             "id,status,variants,valid_poses,reason\n"
             "A,geometry_rejected,2,0,f0v0: explicit inference error\n"
         )
+        with self.assertRaises(ValueError):
+            benchmark.read_sites(self.out)
+
+        (self.out / "fragment_status.csv").unlink()
+        with self.assertRaises(ValueError):
+            benchmark.read_sites(self.out)
+
+    def test_evaluation_rejects_old_nonfinite_only_coordinates(self):
+        self.out.mkdir(parents=True)
+        run = {
+            "state": "no_valid_poses",
+            "total": 1,
+            "completed": 1,
+            "counts": {"geometry_rejected": 1},
+            "accepted_poses": 0,
+            "variant_counts": {"geometry_rejected": 1},
+        }
+        (self.out / cli.MANIFEST).write_text(json.dumps(run))
+        (self.out / "fragment_status.csv").write_text(
+            "id,status,variants,valid_poses,reason\nA,geometry_rejected,1,0,f0v0: nonfinite=8\n"
+        )
+        with self.assertRaises(ValueError):
+            benchmark.read_sites(self.out)
+
+    def test_partial_inference_with_a_pose_but_no_site_is_not_an_ordinary_miss(self):
+        class Partial:
+            def dock(self, ligands, receptor, scratch):
+                if "f0v0" in ligands:
+                    raise ValueError("inference error")
+                return {k: [Chem.RemoveAllHs(v)] for k, v in ligands.items()}
+
+        self.library.write_text("ID,SMILES\nmixed,C[C@H](O)F |&1:1|\n")
+        self.assertEqual(self.benchmark(Partial(), "--split", "dev"), 0)
+        run = json.loads((self.out / cli.MANIFEST).read_text())
+        self.assertEqual(run["accepted_poses"], 1)
+        self.assertEqual(run["sites"], 0)
         with self.assertRaises(ValueError):
             benchmark.read_sites(self.out)

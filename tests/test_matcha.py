@@ -1,5 +1,6 @@
 """Test the public docking and model provisioning paths without a GPU or network."""
 
+import csv
 import hashlib
 import io
 import unittest
@@ -16,6 +17,7 @@ from kagiichi.library import embed
 from kagiichi.matcha import MatchaBackend
 from kagiichi.matcha_models import verify_models
 from scripts import fetch_models
+from scripts.benchmark_gpcr import read_sites
 
 
 class FakeRuntime:
@@ -62,6 +64,63 @@ class FakeRuntime:
 
 
 class MatchaTests(unittest.TestCase):
+    def test_no_evaluable_pose_is_an_inference_failure_not_a_miss(self):
+        class InvalidRuntime(FakeRuntime):
+            @staticmethod
+            def protein(path):
+                return SimpleNamespace(full_protein_center=np.zeros((1, 3)))
+
+            @staticmethod
+            def predict(stage, ligands, protein, previous, seed):
+                result = FakeRuntime.predict(stage, ligands, protein, previous, seed)
+                if stage == 3:
+                    for sample in result.get("f0v0", []):
+                        sample["transformed_orig"][:] = np.nan
+                return result
+
+            @staticmethod
+            def geometry(key, protein, ligand, positions):
+                if key == "f0v0":
+                    raise AssertionError("Invalid coordinates reached geometry")
+                checks = FakeRuntime.geometry(key, protein, ligand, positions)
+                checks["no_clashes"] = [np.nan] * len(positions)
+                return checks
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("kagiichi.matcha.verify_models"),
+            patch("kagiichi.matcha._runtime", return_value=InvalidRuntime()),
+        ):
+            root = Path(directory)
+            receptor = root / "protein.pdb"
+            receptor.write_text(
+                "ATOM      1  CA  ALA A  10       9.000 -20.000   3.000  1.00 25.00           C\nEND\n"
+            )
+            library = root / "library.csv"
+            library.write_text("ID,SMILES\nA,CCCO\nB,CCCN\n")
+            out = root / "report"
+            code = main(
+                [
+                    "predict",
+                    "--allow-geometry-miss",
+                    "--receptor",
+                    str(receptor),
+                    "--out",
+                    str(out),
+                    "--library",
+                    str(library),
+                ]
+            )
+            self.assertEqual(code, 1)
+            with (out / "fragment_status.csv").open() as file:
+                first, second = csv.DictReader(file)
+            self.assertEqual(first["status"], "inference_failed")
+            self.assertIn("nonfinite=8", first["reason"])
+            self.assertEqual(second["status"], "inference_failed")
+            self.assertIn("geometry", second["reason"])
+            with self.assertRaises(ValueError):
+                read_sites(out)
+
     def test_only_explicit_geometry_passes_are_kept_and_failures_are_explained(self):
         class NoPass(FakeRuntime):
             @staticmethod
