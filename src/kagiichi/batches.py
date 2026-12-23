@@ -78,11 +78,15 @@ def dock_batch(rows, seed, backend, receptor, target: Path):
             )
         for rec in records:
             keys = rec.pop("keys")
+            rejected = []
             for key in keys:
+                reason = getattr(backend, "rejections", {}).pop(key, None)
                 if key in errors:
                     rec["errors"].append(f"{key}: {errors[key]}")
                     continue
                 poses = predicted[key]
+                if not poses and reason:
+                    rejected.append(f"{key}: {reason}")
                 if len(poses) > POSES:
                     raise ValueError(f"Unexpected pose count for {key}")
                 if poses:
@@ -101,7 +105,7 @@ def dock_batch(rows, seed, backend, receptor, target: Path):
                 rec["status"] = "inference_failed"
             else:
                 rec["status"] = "geometry_rejected"
-            rec["reason"] = " | ".join(rec.pop("errors"))
+            rec["reason"] = " | ".join(rec.pop("errors") + rejected)
         temporary = scratch / "batch.json.gz"
         with gzip.open(temporary, "wt", encoding="utf-8") as stream:
             json.dump(records, stream, separators=(",", ":"), allow_nan=False)

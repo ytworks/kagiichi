@@ -11,6 +11,7 @@ from unittest.mock import patch
 import numpy as np
 from rdkit import Chem
 
+from kagiichi.cli import main
 from kagiichi.library import embed
 from kagiichi.matcha import MatchaBackend
 from kagiichi.matcha_models import verify_models
@@ -61,6 +62,49 @@ class FakeRuntime:
 
 
 class MatchaTests(unittest.TestCase):
+    def test_only_explicit_geometry_passes_are_kept_and_failures_are_explained(self):
+        class NoPass(FakeRuntime):
+            @staticmethod
+            def protein(path):
+                return SimpleNamespace(full_protein_center=np.zeros((1, 3)))
+
+            @staticmethod
+            def geometry(key, protein, ligand, positions):
+                checks = FakeRuntime.geometry(key, protein, ligand, positions)
+                checks["no_clashes"] = [False] * 4 + [True] * 4
+                checks["no_internal_clash"] = [True] * 4 + [np.nan] * 4
+                return checks
+
+        with (
+            TemporaryDirectory() as directory,
+            patch("kagiichi.matcha.verify_models"),
+            patch("kagiichi.matcha._runtime", return_value=NoPass()),
+        ):
+            root = Path(directory)
+            receptor = root / "protein.pdb"
+            receptor.write_text(
+                "ATOM      1  CA  ALA A  10       9.000 -20.000   3.000  1.00 25.00           C\nEND\n"
+            )
+            library = root / "library.csv"
+            library.write_text("ID,SMILES\nA,CCCO\n")
+            out = root / "report"
+            code = main(
+                [
+                    "predict",
+                    "--receptor",
+                    str(receptor),
+                    "--out",
+                    str(out),
+                    "--library",
+                    str(library),
+                ]
+            )
+            self.assertEqual(code, 1)
+            status = (out / "fragment_status.csv").read_text()
+            self.assertIn("geometry_rejected", status)
+            self.assertIn("no_clashes=4", status)
+            self.assertIn("no_internal_clash=4", status)
+
     def test_final_poses_only_in_receptor_frame(self):
         with (
             TemporaryDirectory() as workdir,

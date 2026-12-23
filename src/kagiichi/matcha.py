@@ -17,17 +17,21 @@ POSES = 8
 _FAST_CHECKS = ("not_too_far_away", "no_internal_clash", "no_clashes", "no_volume_clash")
 
 
-def _valid_poses(mol: Chem.Mol, positions: np.ndarray, checks: dict) -> list[Chem.Mol]:
-    if any(len(checks[key]) != len(positions) for key in _FAST_CHECKS):
+def _valid_poses(mol: Chem.Mol, positions: np.ndarray, checks: dict):
+    flags = {key: np.asarray(checks.get(key)) for key in _FAST_CHECKS}
+    if any(values.shape != (len(positions),) for values in flags.values()):
         raise ValueError("Matcha geometry result count does not match the number of poses")
+    # NaN is truthy in Python. Only an explicit pass counts as evidence.
+    passed = {key: np.equal(values, True) for key, values in flags.items()}
+    failures = [f"{key}={int((~mask).sum())}" for key, mask in passed.items() if not mask.all()]
     poses = []
     for index, xyz in enumerate(positions):
-        if not all(checks[key][index] for key in _FAST_CHECKS):
+        if not all(mask[index] for mask in passed.values()):
             continue
         pose = Chem.Mol(mol)
         pose.GetConformer().SetPositions(np.asarray(xyz, dtype=np.float64))
         poses.append(pose)
-    return poses
+    return poses, failures
 
 
 def _runtime(models: Path, device: str):
@@ -47,6 +51,7 @@ class MatchaBackend:
         self._seed = seed
         self._protein = None
         self._receptor_hash = None
+        self.rejections: dict[str, str] = {}
 
     def dock(
         self, ligands: dict[str, Chem.Mol], receptor: Path, workdir: Path
@@ -75,6 +80,7 @@ class MatchaBackend:
                     )
         accepted = {}
         for key, ligand in prepared.items():
+            self.rejections.pop(key, None)
             samples = predictions[key]
             # Matcha has undone its random rotation but still centers on C-alpha.
             positions = np.stack(
@@ -83,7 +89,12 @@ class MatchaBackend:
             positions = positions[np.isfinite(positions).all(axis=(1, 2))]
             if not len(positions):
                 accepted[key] = []
+                self.rejections[key] = f"nonfinite={POSES}"
                 continue
             checks = self._runner.geometry(key, protein, ligand, positions)
-            accepted[key] = _valid_poses(ligand.orig_mol, positions, checks)
+            accepted[key], failures = _valid_poses(ligand.orig_mol, positions, checks)
+            if not accepted[key]:
+                if len(positions) < POSES:
+                    failures.append(f"nonfinite={POSES - len(positions)}")
+                self.rejections[key] = " ".join(failures)
         return accepted
