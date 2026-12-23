@@ -2,6 +2,67 @@
 
 [English](README.md) | **日本語**
 
+kagiichi はタンパク質全体から低分子の結合部位を探索します。[Matcha](https://github.com/LigandPro/Matcha) でフラグメントライブラリをドッキングし、多様な構造のフラグメントが集まる部位を順位付けします。[ankyra](https://github.com/ytworks/ankyra) 用のボックスと [kagiana](https://github.com/ytworks/kagiana) 用の3次元クエリを出力し、`viewer.html` を手元のブラウザで開いて結果を確認できます。
+
+**非商用研究向けです。** Frolova らの Matcha のコードと[重み](https://huggingface.co/LigandPro/Matcha)には [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) が適用されます。Matcha の利用時は[論文](https://arxiv.org/abs/2510.14586)を引用してください。Apache-2.0 は kagiichi 自身のコードに適用されます。化合物ライブラリの再配布時には提供元の利用条件を確認してください。
+
+## GPU 1枚での実行
+
+Linux x86-64、NVIDIA Container Toolkit を利用できる Docker、CUDA 12.8 対応ドライバーを使用します。リポジトリのルートでイメージをビルドしてください。2つ目の Docker コマンドは版を固定した Matcha と ESM2 の重みを別ディレクトリに取得して SHA-256 を検証します。
+
+```bash
+docker build -t kagiichi:0.1 .
+mkdir -p models results
+docker run --rm -v "$PWD/models:/models" --entrypoint python \
+  kagiichi:0.1 scripts/fetch_models.py --models /models
+```
+
+カレントディレクトリに `protein.pdb` を置き、空いている GPU を選びます。コンテナには選択した1枚が `cuda:0` として見えます。既定では同梱ライブラリの全件が対象です。所要時間の確認には `--limit 256`、次に `--limit 1024` を指定し、別々の出力先を使ってください。
+
+```bash
+GPU=0
+docker run --rm --gpus "device=$GPU" --network none \
+  -v "$PWD/models:/models:ro" -v "$PWD/protein.pdb:/input/protein.pdb:ro" \
+  -v "$PWD/results:/results" kagiichi:0.1 predict \
+  --receptor /input/protein.pdb --out /results/run --device cuda:0 --top-k 5 --seed 777
+```
+
+PDB または mmCIF の第1モデルから Cα のある標準アミノ酸残基を元の座標系で抽出します。融合ドメインや不要な相手鎖は事前に除いてください。`--chain` を繰り返すと著者指定の鎖 ID を選べます。外部ライブラリは CSV をマウントし `--library` で指定します。列は `z_id,smiles` または `ID,SMILES` とし、一意の ID と必要な電荷状態の脱塩済み分子を用意してください。
+
+中断後は同じコマンドに `--resume` を追加します。既定の `--batch-size 256` ごとに結果を保存し、失敗したバッチは分割します。前処理や推論の失敗、一部の立体異性体の失敗、幾何検査での除外は `fragment_status.csv` に記録します。条件や入力を変える場合は新しい出力先を指定してください。
+
+## 結果の利用
+
+| 出力 | 内容 |
+| --- | --- |
+| `sites.csv` | 候補順位、ボックス座標、スコア、支持構造数、骨格数、密度、安定性 |
+| `sites/01/box.csv` | 中心と各辺の全長を Å で表した `X,Y,Z,DX,DY,DZ` のデータ1行 |
+| `sites/01/pharmacophores.csv` | リガンド側の特徴種、中心、二乗平均平方根半径、支持数、4.5 Å 以内の残基 |
+| `sites/01/kagiana.csv` | 同時に観測された3点または2点。支持不足のときは省略 |
+| `sites/01/residues.csv`、`representative_poses.sdf` | 残基ごとの接触構造数と、異なる骨格から選んだ最大10ポーズ |
+| `viewer.html` | ボックス、特徴点、接触残基、ポーズを表示するオフライン [3Dmol.js](https://3dmol.org/) ビューアー |
+| `run_manifest.json`、`checkpoints/` | 入力ハッシュ、設定、各バッチの時間、警告、採用ポーズ |
+
+最上位候補には `01` 以下のファイルを使用します。スクリーニング用の `ID,SMILES` 列の CSV を用意し、以下で両ツールへの受け渡しを確認できます。
+
+```bash
+ankyra dock --engine unidock2 --pdb results/run/receptor.pdb --libpath compounds.csv \
+  --boxfile results/run/sites/01/box.csv --resultpath docking_results --dry-run --json
+kagiana validate --library compounds.csv --pharmacophore results/run/sites/01/kagiana.csv --json
+```
+
+全バッチの推論を終えた結果は、モデルを読み込まずに CPU で再解析できます。開発時の比較には `--method dbscan` または `--method hdbscan` を使います。DBSCAN は最大20,000ポーズです。
+
+```bash
+uv run --locked --extra compare kagiichi analyze --run results/run --out results/replay --method kde
+```
+
+## 結合部位の順位付け
+
+明示された各立体異性体について8回のブラインドドッキングを行い、最終段で4種類の高速幾何検査に合格したポーズを集計します。同一構造の別 ID、立体異性体、ポーズを合わせて元構造ごとに最大1票とし、採用構造中の同一骨格の出現数の平方根で重みを割ります。重原子重心を1 Å グリッドで平滑化し（ガウス分布の σ = 2 Å）、密度の山を Watershed で分けます。接触残基が重なる近隣の山は統合します。1部位に20構造以上かつ5骨格以上を要求するため、候補が5件未満のこともあります。
+
+スコアは補正済みの支持票の合計です。安定性は構造の80%を固定シードで10回抽出し、3 Å 以内にピークが再現する割合です。いずれも結合親和性を示しません。ボックスは重原子の重み付き2.5～97.5パーセンタイルの両側に4 Å を加え、各辺を最小20 Å とします。RDKit の特徴種ごとにクラスタリングし、5種類以上の構造でそれぞれ同一ポーズに共起する点をクエリに選びます。評価手順と限界は [GPCR ベンチマーク](docs/benchmark.md)を参照してください。
+
 ## Enamine の化合物データ
 
 [desalted.csv](data/enamine/desalted.csv) は Enamine の18ライブラリを統合し、

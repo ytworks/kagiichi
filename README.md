@@ -2,6 +2,67 @@
 
 **English** | [日本語](README.ja.md)
 
+kagiichi searches an entire receptor for small-molecule binding sites. It docks a fragment library with [Matcha](https://github.com/LigandPro/Matcha), ranks regions supported by diverse fragments and exports boxes for [ankyra](https://github.com/ytworks/ankyra) and 3D queries for [kagiana](https://github.com/ytworks/kagiana). Open `viewer.html` locally to inspect the predictions.
+
+**Noncommercial research.** Matcha code and [checkpoints](https://huggingface.co/LigandPro/Matcha) by Frolova et al. are licensed [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Cite the [paper](https://arxiv.org/abs/2510.14586) when using Matcha. The project's Apache-2.0 license applies to kagiichi's own code. Check the terms of any compound library before redistribution.
+
+## Running on one GPU
+
+Use Linux x86-64, Docker with NVIDIA Container Toolkit and a driver compatible with CUDA 12.8. Build the image in the repository root. The second command downloads the pinned Matcha and ESM2 weights into a separate directory and verifies SHA-256 checksums.
+
+```bash
+docker build -t kagiichi:0.1 .
+mkdir -p models results
+docker run --rm -v "$PWD/models:/models" --entrypoint python \
+  kagiichi:0.1 scripts/fetch_models.py --models /models
+```
+
+Place `protein.pdb` in the current directory and select an idle GPU. Only the selected device is visible inside the container as `cuda:0`. The default run attempts every entry in the included library. For timing trials, start with `--limit 256` and then `--limit 1024` in separate output directories.
+
+```bash
+GPU=0
+docker run --rm --gpus "device=$GPU" --network none \
+  -v "$PWD/models:/models:ro" -v "$PWD/protein.pdb:/input/protein.pdb:ro" \
+  -v "$PWD/results:/results" kagiichi:0.1 predict \
+  --receptor /input/protein.pdb --out /results/run --device cuda:0 --top-k 5 --seed 777
+```
+
+The first model of a PDB or mmCIF is used. Standard protein residues with a Cα are kept in the original frame. Remove fusion domains and unwanted partner chains before running or select author chains with repeated `--chain` options. An external `--library` must be a mounted CSV with unique `z_id,smiles` or `ID,SMILES` rows. Provide desalted molecules in the desired charge states.
+
+Add `--resume` to the same invocation to continue. The default `--batch-size 256` controls checkpoint frequency. Failed batches are split. Check `fragment_status.csv` for preparation failures, inference failures, partial variants and rejected poses. Use a fresh output path if settings or input data change.
+
+## Using the results
+
+| Output | Contents |
+| --- | --- |
+| `sites.csv` | Ranked sites, box coordinates, score, structure and scaffold counts, density and stability |
+| `sites/01/box.csv` | One row of `X,Y,Z,DX,DY,DZ` in Å, with full edge lengths |
+| `sites/01/pharmacophores.csv` | Ligand features, centers, RMS radii, support and residues within 4.5 Å |
+| `sites/01/kagiana.csv` | Three or two co-occurring points, omitted if support is insufficient |
+| `sites/01/residues.csv`, `representative_poses.sdf` | Contact counts and up to ten poses from distinct scaffolds per site |
+| `viewer.html` | Self-contained [3Dmol.js](https://3dmol.org/) viewer with boxes, features, contacts and poses |
+| `run_manifest.json`, `checkpoints/` | Input hashes, settings, per-batch timings, warnings and accepted poses |
+
+Use the files under `01` for the top candidate. Supply a screening library with `ID,SMILES` columns. The following commands check both interfaces.
+
+```bash
+ankyra dock --engine unidock2 --pdb results/run/receptor.pdb --libpath compounds.csv \
+  --boxfile results/run/sites/01/box.csv --resultpath docking_results --dry-run --json
+kagiana validate --library compounds.csv --pharmacophore results/run/sites/01/kagiana.csv --json
+```
+
+Reanalyze a completed run on CPU without reloading the models. Use `--method dbscan` or `--method hdbscan` for development comparisons. DBSCAN is limited to 20,000 poses.
+
+```bash
+uv run --locked --extra compare kagiichi analyze --run results/run --out results/replay --method kde
+```
+
+## How sites are ranked
+
+Each explicit stereo variant gets eight blind samples. Only final-stage poses passing all four fast geometric checks contribute. Each parent structure receives at most one vote across IDs, variants and poses. We divide its weight by the square root of its scaffold frequency among represented structures. Density peaks of heavy-atom centroids on a 1 Å grid (Gaussian σ = 2 Å) seed watershed segmentation. Nearby peaks can merge when their contact residues overlap. A site requires 20 distinct structures and five scaffolds, so fewer than five sites may be returned.
+
+Score is total weighted support. Stability measures peak recurrence within 3 Å across ten seeded 80% subsamples. Neither estimates affinity. Box edges span the weighted 2.5th–97.5th percentiles of heavy atoms plus 4 Å on each side, with a minimum length of 20 Å. RDKit features are clustered by family. A query must co-occur on single poses of at least five distinct structures. See the [GPCR benchmark](docs/benchmark.md) for evaluation and limitations.
+
 ## Enamine compounds
 
 [desalted.csv](data/enamine/desalted.csv) contains 31,577 unique Z numbers from
