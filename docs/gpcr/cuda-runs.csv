@@ -1,0 +1,2 @@
+pdb,fragments,ok_fragments,partial_fragments,variants,ok_variants,geometry_rejected_variants,preparation_failed_variants,inference_failed_variants,accepted_poses,sites,batches,batch_seconds,analysis_seconds,manifest_sha256
+2RH1,31577,20456,0,32250,20791,11457,2,0,84861,1,124,9315.961,168.182,8d6a84a26d130f93429b66b1d87498f3562e3dbc2d6ae6fc7904f584f9148066
