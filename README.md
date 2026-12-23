@@ -6,6 +6,8 @@ kagiichi searches an entire receptor for small-molecule binding sites. It docks 
 
 **Noncommercial research.** Matcha code and [checkpoints](https://huggingface.co/LigandPro/Matcha) by Frolova et al. are licensed [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Cite the [paper](https://arxiv.org/abs/2510.14586) when using Matcha. The project's Apache-2.0 license applies to kagiichi's own code. Check the terms of any compound library before redistribution.
 
+**GPCR benchmark.** In the [full-library CUDA evaluation](docs/benchmark.md#cuda-全件評価の結果), the only predicted site on each of four test receptors matched the orthosteric ligand and contained all its heavy atoms. Both allosteric sites were missed, so the run failed the combined accuracy target. This small test does not establish performance on other targets.
+
 ## Running on one GPU
 
 Use Linux x86-64, Docker with NVIDIA Container Toolkit and a driver compatible with CUDA 12.8. Build the image in the repository root. Running with your own user ID keeps the output files accessible on the host. The first container downloads the pinned Matcha and ESM2 weights into a separate directory and verifies SHA-256 checksums.

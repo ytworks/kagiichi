@@ -6,6 +6,8 @@ kagiichi はタンパク質全体から低分子の結合部位を探索しま�
 
 **非商用研究向けです。** Frolova らの Matcha のコードと[重み](https://huggingface.co/LigandPro/Matcha)には [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) が適用されます。Matcha の利用時は[論文](https://arxiv.org/abs/2510.14586)を引用してください。Apache-2.0 は kagiichi 自身のコードに適用されます。化合物ライブラリの再配布時には提供元の利用条件を確認してください。
 
+**GPCR での精度検証。** [CUDA 全件評価](docs/benchmark.md#cuda-全件評価の結果)では評価用4構造でそれぞれ1候補を出力し、いずれも主部位に的中してリガンドの全重原子を収容しました。アロステリック部位は2件とも未的中で、総合目標は未達です。この小規模試験から他の標的での性能までは判断できません。
+
 ## GPU 1枚での実行
 
 Linux x86-64、NVIDIA Container Toolkit を利用できる Docker、CUDA 12.8 対応ドライバーを使用します。リポジトリのルートでイメージをビルドしてください。ホスト側で結果を読めるよう、実行時には自分のユーザー ID を渡します。最初のコンテナで、版を固定した Matcha と ESM2 の重みを別ディレクトリに取得して SHA-256 を検証します。
