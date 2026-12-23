@@ -69,8 +69,14 @@ def write_receptor(
         if chains is not None and chain.name not in chains:
             continue
         protein = gemmi.Chain(chain.name)
-        for residue in chain.first_conformer():
+        # A site can have multiple residue types. Keep the first with a Cα,
+        # treating insertion codes as distinct positions.
+        retained = set()
+        for residue in chain:
             if residue.het_flag != "A" or residue.name not in AMINO_ACIDS:
+                continue
+            position = (residue.seqid.num, residue.seqid.icode)
+            if position in retained:
                 continue
             clean = _conformer(residue)
             if not clean.get_ca():
@@ -82,6 +88,7 @@ def write_receptor(
                     raise ValueError(f"Invalid PDB coordinate in {chain.name}:{residue.seqid}")
             clean.entity_type = gemmi.EntityType.Polymer
             protein.add_residue(clean)
+            retained.add(position)
         if protein:
             selected.add_chain(protein)
 

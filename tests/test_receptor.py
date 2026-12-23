@@ -69,6 +69,30 @@ class ReceptorTests(unittest.TestCase):
                 self.assertEqual(tuple(chain[1].find_atom("CB", "*").pos), (7.0, 1.0, 1.0))
                 self.assertFalse(any(a.has_altloc() for r in chain for a in r))
 
+    def test_microheterogeneity_keeps_one_residue_with_ca_per_insertion_code(self):
+        self.source.write_text(
+            "ATOM      1  CB ASER R  12       0.000   1.000   2.000  0.60 10.00           C\n"
+            "ATOM      2  CA BCYS R  12       1.234  -2.345  12.000  0.40 10.00           C\n"
+            "ATOM      3  CA AGLY R  12A      5.000   1.000   1.000  0.60 10.00           C\n"
+            "ATOM      4  CA BALA R  12A      6.000   1.000   1.000  0.40 10.00           C\n"
+            "ATOM      5  CA  ALA R  13       7.000   1.000   1.000  1.00 10.00           C\n"
+            "END\n"
+        )
+        cif = self.source.with_suffix(".cif")
+        gemmi.read_structure(str(self.source)).make_mmcif_document().write_file(str(cif))
+        for source in (self.source, cif):
+            with self.subTest(format=source.suffix):
+                prepare_receptor(source, self.out)
+                chain = gemmi.read_structure(str(self.out))[0]["R"]
+                self.assertEqual(
+                    [(str(r.seqid), r.name) for r in chain],
+                    [("12", "CYS"), ("12A", "GLY"), ("13", "ALA")],
+                )
+                self.assertEqual([a.name for a in chain[0]], ["CA"])
+                self.assertEqual(tuple(chain[0].get_ca().pos), (1.234, -2.345, 12.0))
+                self.assertEqual(tuple(chain[1].get_ca().pos), (5.0, 1.0, 1.0))
+                self.assertFalse(any(a.has_altloc() for r in chain for a in r))
+
     def test_all_protein_chains_and_processing_twice(self):
         prepare_receptor(self.source, self.out)
         model = gemmi.read_structure(str(self.out))[0]
