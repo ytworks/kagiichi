@@ -16,7 +16,16 @@ COPY pyproject.toml LICENSE README.md ./
 COPY data/enamine/desalted.csv data/enamine/
 COPY scripts/fetch_models.py scripts/benchmark_gpcr.py scripts/
 COPY src/ src/
-RUN pip install --no-deps . && pip check \
+RUN chmod 0755 scripts && chmod 0644 scripts/*.py \
+    && pip install --no-deps . && pip check \
     && python -c "from kagiichi.matcha_runtime import Runtime; from kagiichi.library import DEFAULT_LIBRARY; assert DEFAULT_LIBRARY.is_file()" \
     && kagiichi --version
+# --user can supply a host UID absent from /etc/passwd. TorchInductor needs a
+# name for its per-container cache, even before the first CUDA kernel runs.
+ENV USER=kagiichi
+USER 10003:10003
+RUN HOME=/tmp python scripts/fetch_models.py --help >/dev/null \
+    && HOME=/tmp python scripts/benchmark_gpcr.py --help >/dev/null \
+    && HOME=/tmp python -c "import torch; torch.compile(torch.nn.Identity())"
+USER root
 ENTRYPOINT ["python", "-m", "kagiichi"]
