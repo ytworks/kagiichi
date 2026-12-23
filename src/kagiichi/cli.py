@@ -68,6 +68,8 @@ def _state(args, rows):
     settings = _settings(args)
     if args.resume and (out / MANIFEST).exists():
         state = json.loads((out / MANIFEST).read_text())
+        if "batches" not in state:
+            raise ValueError("Resume requires the original prediction directory, not a reanalysis")
         if state["settings"] != settings or state["receptor_sha256"] != _digest(
             out / "receptor.pdb"
         ):
@@ -110,6 +112,17 @@ def _load(root, state, rows=None):
     return records
 
 
+def _reports(out, sites):
+    files = ["sites.csv", "viewer.html", "fragment_status.csv"]
+    for rank in range(1, sites + 1):
+        folder = f"sites/{rank:02d}"
+        for name in ("box.csv", "pharmacophores.csv", "residues.csv", "representative_poses.sdf"):
+            files.append(f"{folder}/{name}")
+        if (out / folder / "kagiana.csv").is_file():
+            files.append(f"{folder}/kagiana.csv")
+    return {name: _digest(out / name) for name in files}
+
+
 def _finish(out, state, records, top_k, method):
     state["counts"] = dict(Counter(rec["status"] for rec in records))
     state["accepted_poses"] = sum(rec["valid_poses"] for rec in records)
@@ -125,6 +138,7 @@ def _finish(out, state, records, top_k, method):
         raise ValueError("Pose count mismatch")
     start = time.monotonic()
     summary = report(out, poses, seed=state["settings"]["seed"], top_k=top_k, method=method)
+    state["reports"] = _reports(out, summary["sites"])
     state.update(summary, state="complete", analysis_seconds=round(time.monotonic() - start, 3))
     _store(out, state)
     print(json.dumps({"out": str(out), **summary}, ensure_ascii=False))
@@ -171,6 +185,14 @@ def predict(args):
             _store(out, state)
             print(f"{len(records)}/{len(rows)} fragments processed", file=sys.stderr, flush=True)
     if state["state"] == "complete":
+        try:
+            reports = _reports(out, state["sites"])
+        except FileNotFoundError as exc:
+            raise ValueError(
+                f"Missing report {exc.filename}. Run kagiichi analyze into a new directory."
+            ) from exc
+        if "reports" in state and reports != state["reports"]:
+            raise ValueError("Reports changed. Run kagiichi analyze into a new directory.")
         print(json.dumps({"out": str(out), "sites": state["sites"], "resumed": True}))
         return
     _finish(out, state, records, args.top_k, "kde")

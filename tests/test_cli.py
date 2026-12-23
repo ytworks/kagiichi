@@ -120,6 +120,21 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(main([*self.cmd, "--resume"]), 0)
             self.assertFalse(set(backend.calls[0]) & set(calls[0]))
 
+    def test_resume_rejects_reanalysis_and_missing_reports(self):
+        with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()):
+            self.assertEqual(main(self.cmd), 0)
+        replay = self.root / "replay"
+        self.assertEqual(main(["analyze", "--run", str(self.out), "--out", str(replay)]), 0)
+        with patch("kagiichi.cli.MatchaBackend") as backend:
+            cmd = [*self.cmd, "--resume"]
+            self.assertEqual(main(cmd), 0)
+            self.assertEqual(main([*cmd, "--out", str(replay)]), 1)
+            (self.out / "sites/01/box.csv").write_text("X,Y,Z,DX,DY,DZ\n")
+            self.assertEqual(main(cmd), 1)
+            (self.out / "sites/01/box.csv").unlink()
+            self.assertEqual(main(cmd), 1)
+            backend.assert_not_called()
+
     def test_zero_accepted_poses(self):
         self.csv.write_text("ID,SMILES\n001,CCN\n")
         with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()):
