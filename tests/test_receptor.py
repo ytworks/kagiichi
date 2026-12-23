@@ -46,6 +46,29 @@ class ReceptorTests(unittest.TestCase):
         self.assertEqual(tuple(target.get_ca().pos), (1.234, -2.345, 12.0))
         self.assertEqual(self.source.read_text(), PROTEIN)
 
+    def test_alternate_location_must_retain_alpha_carbon(self):
+        self.source.write_text(
+            "ATOM      1  N   THR R  12      -1.000   0.000   0.000  1.00 10.00           N\n"
+            "ATOM      2  CA ATHR R  12       0.000   1.000   2.000  0.40 10.00           C\n"
+            "ATOM      3  CB BTHR R  12       1.234  -2.345  12.000  0.60 10.00           C\n"
+            "ATOM      4  CA  ALA R  13       5.000   1.000   1.000  1.00 10.00           C\n"
+            "ATOM      5  CB AALA R  13       6.000   1.000   1.000  0.40 10.00           C\n"
+            "ATOM      6  CB BALA R  13       7.000   1.000   1.000  0.60 10.00           C\n"
+            "END\n"
+        )
+        cif = self.source.with_suffix(".cif")
+        gemmi.read_structure(str(self.source)).make_mmcif_document().write_file(str(cif))
+        for source in (self.source, cif):
+            with self.subTest(format=source.suffix):
+                prepare_receptor(source, self.out)
+                chain = gemmi.read_structure(str(self.out))[0]["R"]
+                self.assertEqual([r.seqid.num for r in chain], [12, 13])
+                self.assertEqual([a.name for a in chain[0]], ["N", "CA"])
+                self.assertEqual(tuple(chain[0].get_ca().pos), (0.0, 1.0, 2.0))
+                self.assertEqual(tuple(chain[1].get_ca().pos), (5.0, 1.0, 1.0))
+                self.assertEqual(tuple(chain[1].find_atom("CB", "*").pos), (7.0, 1.0, 1.0))
+                self.assertFalse(any(a.has_altloc() for r in chain for a in r))
+
     def test_all_protein_chains_and_processing_twice(self):
         prepare_receptor(self.source, self.out)
         model = gemmi.read_structure(str(self.out))[0]

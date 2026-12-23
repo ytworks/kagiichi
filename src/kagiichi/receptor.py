@@ -40,7 +40,15 @@ def _conformer(residue: gemmi.Residue) -> gemmi.Residue:
         if atom.has_altloc():
             occupancy.setdefault(atom.altloc, []).append(atom.occ)
     if occupancy:
-        preferred = min(occupancy, key=lambda k: (-sum(occupancy[k]) / len(occupancy[k]), k))
+        # Gemmi also matches a shared Cα for every alternate location.
+        preferred = min(
+            occupancy,
+            key=lambda k: (
+                result.find_atom("CA", k, gemmi.Element("C")) is None,
+                -sum(occupancy[k]) / len(occupancy[k]),
+                k,
+            ),
+        )
         for index in reversed(range(len(result))):
             atom = result[index]
             if atom.has_altloc() and atom.altloc != preferred:
