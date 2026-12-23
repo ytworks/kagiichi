@@ -1,9 +1,10 @@
 """Cluster ligand-side feature families in the original receptor frame."""
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cache
-from itertools import combinations
+from itertools import groupby
+from math import dist
 from pathlib import Path
 
 import numpy as np
@@ -32,14 +33,59 @@ class Hotspot:
     residues: str
 
 
+def _query(poses, features, assignments):
+    """Count observed pairs and triangles using kagiana's bounds on the actual CSV centers."""
+    centers = [np.round(f.center, 3).tolist() for f in features]
+
+    @cache
+    def bounds(a, b):
+        distance = dist(centers[a], centers[b])
+        return (distance - 0.5, distance + 1.5) if distance >= 1.5 else None
+
+    # Each parent votes once per group, even across multiple poses and stereo variants.
+    # Keep only this parent's groups in memory, not a set of parents per combination.
+    support = Counter()
+
+    def parent(i):
+        return poses[i].parent
+
+    for _, indices in groupby(sorted(assignments, key=parent), key=parent):
+        groups = set()
+        for index in indices:
+            # Points arrive in hotspot order. Link individual observations, not labels:
+            # two distinct points in one cluster cannot play one vertex of a triangle.
+            points = assignments[index]
+            links = [set() for _ in points]
+            for j, (b, y) in enumerate(points):
+                for i in range(j):
+                    a, x = points[i]
+                    window = bounds(a, b)
+                    if window and window[0] <= dist(x, y) <= window[1]:
+                        links[i].add(j)
+                        groups.add((a, b))
+            for i, neighbors in enumerate(links):
+                for j in neighbors:
+                    for k in neighbors & links[j]:
+                        groups.add((points[i][0], points[j][0], points[k][0]))
+        support.update(groups)
+
+    best = min(
+        (group for group, count in support.items() if count >= 5),
+        key=lambda group: (-len(group), -support[group], group),
+        default=(),
+    )
+    return [features[i] for i in best]
+
+
 def pharmacophores(poses, votes, contacts):
     observations = defaultdict(list)
     for i, pose in enumerate(poses):
         for family, xyz in feature_points(pose.mol):
             observations[family].append((i, xyz))
     features = []
-    assignments = defaultdict(set)
-    for family, records in sorted(observations.items()):
+    assignments = defaultdict(list)
+    for family in sorted(observations):
+        records = observations.pop(family)
         if len(records) < 5:
             continue
         indices, positions = zip(*records, strict=True)
@@ -59,8 +105,8 @@ def pharmacophores(poses, votes, contacts):
             residues = " ".join(
                 f"{c}:{r}{n}{ins}" for c, r, n, ins in sorted(contacts.near(center))
             )
-            for i in contributors:
-                assignments[i].add(len(features))
+            for j in ids:
+                assignments[records[j][0]].append((len(features), points[j].tolist()))
             features.append(
                 Hotspot(
                     family,
@@ -71,16 +117,4 @@ def pharmacophores(poses, votes, contacts):
                     residues,
                 )
             )
-    # A query must be satisfiable in one pose, including all points at once.
-    for size in (3, 2):
-        support = defaultdict(set)
-        for i, labels in assignments.items():
-            for group in combinations(sorted(labels), size):
-                support[group].add(poses[i].parent)
-        for group in sorted(support, key=lambda g: (-len(support[g]), g)):
-            if len(support[group]) < 5:
-                break
-            query = [features[i] for i in group]
-            if all(np.linalg.norm(a.center - b.center) >= 1.5 for a, b in combinations(query, 2)):
-                return features, query
-    return features, []
+    return features, _query(poses, features, assignments)
