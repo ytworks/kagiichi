@@ -166,6 +166,24 @@ def _xyz(row: dict, prefix: str = "") -> np.ndarray:
 
 
 def read_sites(directory: Path) -> list[Site]:
+    # An all-rejected pilot has no sites.csv. Retain its denominator in the
+    # diagnostic metrics, while --gate still requires a complete prediction.
+    if not (directory / "sites.csv").exists():
+        run = json.loads((directory / "run_manifest.json").read_text(encoding="utf-8"))
+        total = run.get("total", 0)
+        if (
+            run.get("state") == "no_valid_poses"
+            and run.get("accepted_poses") == 0
+            and run.get("completed") == total
+            and total > 0
+            and run.get("counts") == {"geometry_rejected": total}
+        ):
+            print(
+                f"{directory.name}: all poses rejected by geometry. Counting misses.",
+                file=sys.stderr,
+            )
+            return []
+        raise ValueError(f"Missing sites.csv for {directory.name}")
     fields = {"X", "Y", "Z", "DX", "DY", "DZ"}
     rows = _read_csv(directory / "sites.csv", fields | {"rank"})
     sites = []

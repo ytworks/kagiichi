@@ -121,6 +121,31 @@ class BenchmarkTests(unittest.TestCase):
         self.assertEqual(len(rows), 3)
         self.assertTrue(all(not r["hit"] and r["rank"] is None for r in rows))
 
+    def test_all_geometrically_rejected_is_a_miss_but_incomplete_run_is_an_error(self):
+        (self.out / "sites.csv").unlink()
+        manifest = self.out / "run_manifest.json"
+        run = {
+            "state": "no_valid_poses",
+            "completed": 64,
+            "total": 64,
+            "counts": {"geometry_rejected": 64},
+            "accepted_poses": 0,
+        }
+        manifest.write_text(json.dumps(run))
+        with redirect_stderr(io.StringIO()) as message:
+            rows = score(self.root, self.predictions, self.case)
+        self.assertIn("geometry", message.getvalue())
+        self.assertEqual([row["hit"] for row in rows], [False] * 3)
+        for changes in (
+            {"state": "docking"},
+            {"completed": 32},
+            {"counts": {"inference_failed": 64}},
+            {"accepted_poses": 1},
+        ):
+            manifest.write_text(json.dumps({**run, **changes}))
+            with self.subTest(changes=changes), self.assertRaises((ValueError, FileNotFoundError)):
+                score(self.root, self.predictions, self.case)
+
     def test_different_receptor_or_inconsistent_box_rejected(self):
         (self.out / "sites" / "01" / "box.csv").write_text("X,Y,Z,DX,DY,DZ\n-4,0,0,8,4,6\n")
         with self.assertRaisesRegex(ValueError, "box"):
