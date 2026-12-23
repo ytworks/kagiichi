@@ -111,8 +111,13 @@ Watershed、最大5候補で固定する。前処理や推論の失敗は採用�
 
 Linux amd64、Docker Engine 29.6.1 でビルドし、PyTorch 2.9.1+cu128、CUDA 12.8、
 RDKit 2026.09.3、Gemmi 0.7.5 を使用した。実行環境は NVIDIA RTX PRO 6000 Blackwell
-Server Edition 1枚、ドライバー 595.112.07。イメージの ID は
-`sha256:d1a599da55d8e4ea1f557886f09cc1947fcfc7c99d0de68d28dfe582f18695b5`。
+Server Edition 1枚、ドライバー 595.112.07。使用したローカルイメージの ID を以下に示す。
+
+| 用途 | コミット | イメージ ID |
+| --- | --- | --- |
+| 公式ソルバーの試走 | `9d20a11` | `sha256:d1a599da55d8e4ea1f557886f09cc1947fcfc7c99d0de68d28dfe582f18695b5` |
+| 高速版の試走・全件評価 | `190f92b` | `sha256:c7b864f39ee4c11e5a6c8e6859523e14377e14aa7057be8786f953a5d3827481` |
+
 一般ユーザーでの起動を検査し、ネットワークを無効にした推論コンテナには
 重み、受容体、予測の出力先だけをマウントした。
 
@@ -142,6 +147,17 @@ GPU で同じ速度比や座標差を保証するものではない。以後の�
 新しい出力先で実行する。先行実行のチェックポイントは混ぜない。正式評価では、
 推論方式、GPU バッチ上限、チェックポイントのバッチサイズが全受容体で一致する必要がある。
 
+次のテストは実際の CUDA で公式ソルバーと高速版を照合する。固定シードで同じ重みを
+作り、原子数と回転可能結合数の異なるポーズをまとめ、各段階の出力と順序を確認する。
+実行結果で2テストとも成功し、スキップがないことを確認する。
+
+```bash
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  --gpus "device=$GPU" --network none \
+  -v "$PWD/tests/test_batched_gpu.py:/verify/test_batched_gpu.py:ro" \
+  --entrypoint python kagiichi:0.1 -m unittest discover -s /verify -p test_batched_gpu.py -v
+```
+
 ## CUDA の動作確認
 
 開発用の2構造で `--limit 64` を指定し、シード777で抽出した同じ64件を順番に処理した。
@@ -157,6 +173,11 @@ GPU で同じ速度比や座標差を保証するものではない。以後の�
 全22重原子を収容し、14特徴点の同種点までの距離は中央値2.27 Å だった。
 7TRP は全ポーズが幾何検査で除外された。[順位別の診断結果](gpcr/cuda-smoke64.csv)は
 この試走だけの結果であり、全件評価の分母には含めない。
+
+高速版のイメージでも公式の重みを使い、同じ64件を処理した。3D 初期構造の生成を含む
+バッチ処理時間は 2RH1 が21.96秒、7TRP が21.12秒だった。両構造の
+`fragment_status.csv`、集計の `metrics.csv` と `summary.json`、2RH1 の
+`sites.csv`、`box.csv`、`kagiana.csv` は公式ソルバーの試走とバイト単位で一致した。
 
 ## 開発用2構造での Mac 予備試験
 
