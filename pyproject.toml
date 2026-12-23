@@ -32,3 +32,6 @@ packages = ["src/kagiichi"]
 
 [tool.hatch.build.targets.wheel.force-include]
 "data/enamine/desalted.csv" = "kagiichi/desalted.csv"
+
+[project.scripts]
+kagiichi = "kagiichi.cli:main"

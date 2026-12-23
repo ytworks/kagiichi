@@ -78,10 +78,13 @@
     if (el("features").checked) {
       for (const feature of site.features) {
         if (filtered.has(feature.type)) continue;
-        viewer.addSphere({
-          center: xyz(feature.center), radius: feature.radius, color: color(feature.type),
-          opacity: 0.62, clickable: true, callback: () => showFeature(feature)
-        });
+        const center = xyz(feature.center);
+        const tint = color(feature.type);
+        // 3Dmol 2.5.5 depth-tests translucent objects against one another. An opaque
+        // marker keeps the centroid visible through a surface; the shell shows the RMS radius.
+        viewer.addSphere({center, radius: feature.radius * 0.55, color: tint});
+        viewer.addSphere({center, radius: feature.radius, color: tint, opacity: 0.48,
+          clickable: true, callback: () => showFeature(feature)});
       }
     }
     viewer.render();
@@ -96,7 +99,7 @@
       const dot = element("i", "");
       dot.style.backgroundColor = color(type);
       button.prepend(dot);
-      button.title = "Toggle this type. Click a sphere in the 3D view for details.";
+      button.title = "Toggle this type. A dot marks the center and a shell shows the radius. Click for details.";
       button.setAttribute("aria-pressed", "true");
       button.onclick = () => {
         if (!filtered.delete(type)) filtered.add(type);
