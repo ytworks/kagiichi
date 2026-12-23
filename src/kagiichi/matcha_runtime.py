@@ -24,7 +24,8 @@ from rdkit import Chem
 from torch.utils.data import DataLoader
 from transformers import AutoModelForMaskedLM, AutoTokenizer
 
-from .matcha import POSES
+from .batched import BatchedMatchaModel, run_batched
+from .matcha import DEFAULT_GPU_BATCH_TOKENS, POSES
 
 # Matcha's PDBBind amino-acid vocabulary. Index zero is reserved for padding.
 _AMINO_ACIDS = {aa: index for index, aa in enumerate("ACDEFGHIKLMNPQRSTVWY", 1)}
@@ -55,15 +56,24 @@ def _sample(key, ligand, protein, stage, previous):
 
 
 class Runtime:
-    def __init__(self, models: Path, device: str):
+    def __init__(
+        self,
+        models: Path,
+        device: str,
+        inference="matcha",
+        gpu_batch_tokens=DEFAULT_GPU_BATCH_TOKENS,
+    ):
         self.device = torch.device(device if device != "cuda" else "cuda:0")
         if not torch.cuda.is_available() or self.device.index >= torch.cuda.device_count():
             raise RuntimeError(f"CUDA GPU {device} unavailable. Expose one GPU to the container.")
         self.esm_path = models / "esm2"
+        self.gpu_batch_tokens = gpu_batch_tokens
+        self.batched = inference == "batched"
+        model_type = BatchedMatchaModel if self.batched else MatchaModel
         config = OmegaConf.create(DEFAULT_CONF)
         self.models = {}
         for stage in (1, 2, 3):
-            model = MatchaModel(conf=config, use_qk_bias=stage != 2)
+            model = model_type(conf=config, use_qk_bias=stage != 2)
             path = models / "matcha_pipeline" / f"stage{stage}" / "model.safetensors"
             model.load_state_dict(safetensors.torch.load_file(path, device="cpu"))
             self.models[stage] = model.eval().to(self.device)
@@ -137,7 +147,7 @@ class Runtime:
         keys = sorted(ligands, key=lambda k: len(ligands[k].pos))
         rows = [(key, idx) for key in keys for idx in range(POSES)]
         width = len(protein.pos) + len(ligands[keys[-1]].pos)
-        batch_size = max(1, DEFAULT_CONF["batch_limit"] // width)
+        batch_size = max(1, self.gpu_batch_tokens // width)
         loader = DataLoader(rows, batch_size=batch_size, collate_fn=collate, num_workers=0)
         # Upstream augmentation uses NumPy (including scipy Rotation) and torch.
         # Reset each stage so resuming a chunk is reproducible.
@@ -149,6 +159,8 @@ class Runtime:
                 torch.no_grad(),
             ):
                 torch.cuda.manual_seed((seed + stage - 1) % 2**32)
+                if self.batched:
+                    return run_batched(loader, self.models[stage], self.device, stage)
                 return run_evaluation(
                     loader,
                     num_steps=10,

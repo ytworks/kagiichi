@@ -79,6 +79,16 @@ class EmptyRunTests(unittest.TestCase):
         # An earlier empty run must not mask an unrelated failure on the same path.
         self.assertNotEqual(self.benchmark(None, "--resume", "--seed", "11"), 0)
 
+    def test_benchmark_forwards_gpu_settings_and_requires_them_on_resume(self):
+        options = ["--split", "dev", "--inference", "batched", "--gpu-batch-tokens", "30000"]
+        self.assertEqual(self.benchmark(RejectAll(), *options), 0)
+        for pdb in ("2RH1", "7TRP"):
+            settings = json.loads((self.out.parent / pdb / cli.MANIFEST).read_text())["settings"]
+            self.assertEqual(settings["inference"], "batched")
+            self.assertEqual(settings["gpu_batch_tokens"], 30000)
+        self.assertEqual(self.benchmark(None, *options, "--resume"), 0)
+        self.assertNotEqual(self.benchmark(None, "--split", "dev", "--resume"), 0)
+
     def test_known_embedding_failure_does_not_mask_a_completed_geometry_miss(self):
         bad = next(r for r in read_library(DEFAULT_LIBRARY) if r.uid == "Z3327103110")
         with self.library.open("a") as f:

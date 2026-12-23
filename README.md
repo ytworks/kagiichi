@@ -33,6 +33,10 @@ The first model of a PDB or mmCIF is used. Standard protein residues with a Cα 
 
 Add `--resume` to the same invocation to continue. The default `--batch-size 256` controls checkpoint frequency. Failed batches are split. Check `fragment_status.csv` for preparation failures, inference failures, partial variants and rejected poses. For a variant with no retained pose, `reason` lists rejection counts by check. One pose may fail multiple checks. The checkpoints record the outcome of each stereo variant. `run_manifest.json` summarizes outcomes by fragment in `counts` and by variant in `variant_counts`. Completed runs also check report integrity on resume. If files are missing or changed, use `analyze` with a fresh output path. Changes to settings or input data require a new run.
 
+For faster inference, add `--inference batched`. This [Matcha adaptation](src/kagiichi/batched.py) (CC BY-NC 4.0) batches torsion updates and coordinate transfers across poses. Both modes run three stages of ten steps and retain eight samples per stereo variant before geometry checks. The default `--inference matcha` uses the original solver.
+
+`--gpu-batch-tokens 15000` controls how many poses run at once. Each pose costs the receptor residue count plus the largest ligand atom count in that checkpoint batch. A larger budget uses more GPU memory. Use the same inference mode and batch sizes for every receptor in an evaluation. Changing them can affect floating-point rounding and requires a new output directory.
+
 ## Using the results
 
 | Output | Contents |

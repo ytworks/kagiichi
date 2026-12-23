@@ -2,9 +2,11 @@
 
 import csv
 import gc
+import io
 import json
 import unittest
 import weakref
+from contextlib import redirect_stderr
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -63,9 +65,12 @@ class PipelineTests(unittest.TestCase):
         ]
 
     def test_output_and_replay(self):
-        with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()):
+        with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()) as backend:
             self.assertEqual(main(self.cmd), 0)
+        backend.assert_called_once_with(Path("/models"), "cuda:0", 777)
         manifest = json.loads((self.out / "run_manifest.json").read_text())
+        self.assertNotIn("inference", manifest["settings"])
+        self.assertNotIn("gpu_batch_tokens", manifest["settings"])
         self.assertEqual(manifest["completed"], 31)
         self.assertEqual(
             manifest["counts"],
@@ -98,6 +103,35 @@ class PipelineTests(unittest.TestCase):
         (self.out / "checkpoints/000000.json.gz").write_bytes(b"truncated")
         self.assertEqual(main([*self.cmd, "--resume"]), 1)
 
+    def test_inference_options_are_recorded_and_passed_to_the_backend(self):
+        self.csv.write_text("ID,SMILES\nA,CCO\nB,CCN\nC,CCC\n")
+        for mode, tokens in (("matcha", 30000), ("batched", 15000), ("batched", 30000)):
+            out = self.root / f"{mode}-{tokens}"
+            options = ["--inference", mode, "--gpu-batch-tokens", str(tokens)]
+            with (
+                self.subTest(mode=mode, tokens=tokens),
+                patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()) as backend,
+            ):
+                self.assertEqual(main([*self.cmd, "--out", str(out), *options]), 0)
+                backend.assert_called_once_with(
+                    Path("/models"), "cuda:0", 777, inference=mode, gpu_batch_tokens=tokens
+                )
+                settings = json.loads((out / "run_manifest.json").read_text())["settings"]
+                self.assertEqual(settings["inference"], mode)
+                self.assertEqual(settings["gpu_batch_tokens"], tokens)
+                self.assertEqual(settings["batch_size"], 12)
+
+    def test_invalid_inference_options_are_rejected_before_starting_a_run(self):
+        for option, value in (("--gpu-batch-tokens", "0"), ("--inference", "unknown")):
+            with (
+                self.subTest(option=option),
+                redirect_stderr(io.StringIO()),
+                self.assertRaises(SystemExit) as error,
+            ):
+                main([*self.cmd, option, value])
+            self.assertEqual(error.exception.code, 2)
+            self.assertFalse(self.out.exists())
+
     def test_resume_skips_completed_batch(self):
         backend = FixedBackend()
         backend.reject = False
@@ -119,7 +153,14 @@ class PipelineTests(unittest.TestCase):
             ):
                 main(self.cmd)
             backend.calls.clear()
-            self.assertEqual(main([*self.cmd, "--resume"]), 0)
+            before = (self.out / "run_manifest.json").read_bytes()
+            for option, value in (("--inference", "batched"), ("--gpu-batch-tokens", "30000")):
+                with self.subTest(option=option):
+                    self.assertEqual(main([*self.cmd, "--resume", option, value]), 1)
+                    self.assertEqual((self.out / "run_manifest.json").read_bytes(), before)
+                    self.assertEqual(backend.calls, [])
+            defaults = ["--inference", "matcha", "--gpu-batch-tokens", "15000"]
+            self.assertEqual(main([*self.cmd, "--resume", *defaults]), 0)
             self.assertFalse(set(backend.calls[0]) & set(calls[0]))
 
     def test_resume_rejects_reanalysis_and_missing_reports(self):

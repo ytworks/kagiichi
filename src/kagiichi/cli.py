@@ -17,7 +17,7 @@ from rdkit import rdBase
 from . import __version__
 from .batches import STATUS, dock_batch, load_batch, read_poses
 from .library import DEFAULT_LIBRARY, read_library
-from .matcha import POSES, MatchaBackend
+from .matcha import DEFAULT_GPU_BATCH_TOKENS, INFERENCE_MODES, POSES, MatchaBackend
 from .matcha_models import ESM_WEIGHTS, MATCHA_COMMIT, MATCHA_WEIGHTS
 from .receptor import prepare_receptor
 from .report import report, write_rows
@@ -46,6 +46,13 @@ def _new_folder(path):
         raise ValueError(f"Output directory is not empty: {path}. Use a new directory or --resume.")
 
 
+def _inference_options(args):
+    # Preserve the manifest and backend call of the original Matcha path.
+    if args.inference == "matcha" and args.gpu_batch_tokens == DEFAULT_GPU_BATCH_TOKENS:
+        return {}
+    return {"inference": args.inference, "gpu_batch_tokens": args.gpu_batch_tokens}
+
+
 def _settings(args):
     return {
         "version": __version__,
@@ -58,6 +65,7 @@ def _settings(args):
         "input_sha256": digest(args.receptor),
         "chains": args.chain,
         "batch_size": args.batch_size,
+        **_inference_options(args),
         "limit": args.limit,
         "seed": args.seed,
         "device": args.device,
@@ -134,7 +142,7 @@ def predict(args):
     state = _state(args, rows)
     records = list(verified_records(out, state, rows))
     if len(records) < len(rows):
-        backend = MatchaBackend(args.models, args.device, args.seed)
+        backend = MatchaBackend(args.models, args.device, args.seed, **_inference_options(args))
         if "torch" in sys.modules:
             torch = sys.modules["torch"]
             if torch.cuda.is_available():
@@ -189,6 +197,18 @@ def _positive(text):
     return int(text)
 
 
+def add_inference_arguments(command):
+    command.add_argument(
+        "--inference", choices=INFERENCE_MODES, default="matcha", help="Inference implementation"
+    )
+    command.add_argument(
+        "--gpu-batch-tokens",
+        type=_positive,
+        default=DEFAULT_GPU_BATCH_TOKENS,
+        help="GPU batch budget in receptor residues plus ligand atoms (default: %(default)s)",
+    )
+
+
 def parser():
     root = argparse.ArgumentParser(
         prog="kagiichi", description="Map consensus fragment binding sites"
@@ -204,7 +224,8 @@ def parser():
     dock.add_argument("--models", type=Path, default=Path("/models"))
     dock.add_argument("--device", default="cuda:0")
     dock.add_argument("--seed", default=777, type=int)
-    dock.add_argument("--batch-size", type=_positive, default=256)
+    dock.add_argument("--batch-size", type=_positive, default=256, help="Fragments per checkpoint")
+    add_inference_arguments(dock)
     dock.add_argument("--limit", type=_positive, help="Seeded sample for development")
     dock.add_argument("--resume", action="store_true")
     dock.add_argument(

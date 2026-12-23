@@ -14,6 +14,8 @@ from rdkit import Chem
 from .matcha_models import verify_models
 
 POSES = 8
+INFERENCE_MODES = ("matcha", "batched")
+DEFAULT_GPU_BATCH_TOKENS = 15_000
 _FAST_CHECKS = ("not_too_far_away", "no_internal_clash", "no_clashes", "no_volume_clash")
 
 
@@ -37,20 +39,30 @@ def _valid_poses(mol: Chem.Mol, positions: np.ndarray, checks: dict):
     return poses, failures
 
 
-def _runtime(models: Path, device: str):
+def _runtime(models: Path, device: str, inference: str, gpu_batch_tokens: int):
     try:
         from .matcha_runtime import Runtime
     except ImportError as exc:
         raise RuntimeError(f"Use the kagiichi GPU image. Missing GPU dependency: {exc}") from exc
-    return Runtime(models, device)
+    return Runtime(models, device, inference, gpu_batch_tokens)
 
 
 class MatchaBackend:
-    def __init__(self, models: Path, device: str = "cuda:0", seed: int = 777):
+    def __init__(
+        self,
+        models: Path,
+        device: str = "cuda:0",
+        seed: int = 777,
+        *,
+        inference: str = "matcha",
+        gpu_batch_tokens: int = DEFAULT_GPU_BATCH_TOKENS,
+    ):
         if not re.fullmatch(r"cuda(:[0-9]+)?", device):
             raise ValueError("Select one GPU with cuda or cuda:N")
+        if inference not in INFERENCE_MODES or gpu_batch_tokens < 1:
+            raise ValueError("Invalid inference mode or GPU batch size")
         verify_models(models)
-        self._runner = _runtime(models, device)
+        self._runner = _runtime(models, device, inference, gpu_batch_tokens)
         self._seed = seed
         self._protein = None
         self._receptor_hash = None

@@ -15,7 +15,9 @@ import gemmi
 import numpy as np
 from rdkit import Chem
 
+from kagiichi.cli import add_inference_arguments
 from kagiichi.library import DEFAULT_LIBRARY, read_library
+from kagiichi.matcha import DEFAULT_GPU_BATCH_TOKENS, INFERENCE_MODES
 from kagiichi.receptor import write_receptor
 from kagiichi.runs import MANIFEST, check_empty_prediction, geometry_miss, verify_prediction
 
@@ -136,7 +138,16 @@ def predict(args: argparse.Namespace, case: Case) -> None:
         "5",
         "--allow-geometry-miss",
     ]
-    for option in ("device", "models", "seed", "library", "batch_size", "limit"):
+    for option in (
+        "device",
+        "models",
+        "seed",
+        "library",
+        "batch_size",
+        "inference",
+        "gpu_batch_tokens",
+        "limit",
+    ):
         value = getattr(args, option)
         if value is not None:
             command.extend(["--" + option.replace("_", "-"), str(value)])
@@ -343,6 +354,28 @@ def evaluate(root: Path, predictions: Path, split: str, cases: list[Case]) -> di
     return summary
 
 
+def _validate_inference_settings(runs: dict) -> None:
+    expected = None
+    for pdb, run in runs.items():
+        settings = run["settings"]
+        # Original runs omit both options. A partially recorded pair is ambiguous.
+        if ("inference" in settings) != ("gpu_batch_tokens" in settings):
+            raise ValueError(f"{pdb}: incomplete inference settings")
+        mode = settings.get("inference", "matcha")
+        tokens = settings.get("gpu_batch_tokens", DEFAULT_GPU_BATCH_TOKENS)
+        size = settings.get("batch_size")
+        if mode not in INFERENCE_MODES:
+            raise ValueError(f"{pdb}: invalid inference mode")
+        if any(type(n) is not int or n < 1 for n in (tokens, size)):
+            raise ValueError(f"{pdb}: expected positive integer gpu_batch_tokens and batch_size")
+        current = (mode, tokens, size)
+        if expected is not None and current != expected:
+            raise ValueError(
+                f"{pdb}: use the same inference mode and batch sizes for every receptor"
+            )
+        expected = current
+
+
 def validate_full_runs(
     root: Path, predictions: Path, cases: list[Case], source: Path | None
 ) -> None:
@@ -375,6 +408,7 @@ def validate_full_runs(
         runs[case.pdb] = run
 
     # Check all inexpensive eligibility conditions before opening any large batch.
+    _validate_inference_settings(runs)
     library = read_library(DEFAULT_LIBRARY)
     for pdb, run in runs.items():
         try:
@@ -403,6 +437,7 @@ def main() -> int:
     run.add_argument("--seed", type=int, default=777)
     run.add_argument("--library", type=Path)
     run.add_argument("--batch-size", type=int)
+    add_inference_arguments(run)
     run.add_argument("--limit", type=int)
     run.add_argument("--resume", action="store_true")
     assess.add_argument("--gate", action="store_true", help="Require full runs and test targets")

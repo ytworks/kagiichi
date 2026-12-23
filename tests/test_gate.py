@@ -125,6 +125,45 @@ class GateTests(unittest.TestCase):
                 csv.writer(stream).writerows(rows)
         self.gate(self.original)
 
+    def test_rejects_mixed_inference_and_batch_sizes_before_reading_any_ligands(self):
+        path = self.last / cli.MANIFEST
+        run = json.loads(path.read_text())
+        settings = {**run["settings"], "inference": "matcha", "gpu_batch_tokens": 15000}
+        # Missing optional fields in older manifests denote the original inference settings.
+        path.write_text(json.dumps({**run, "settings": settings}))
+        self.gate(self.original, valid=True)
+        for key in ("inference", "gpu_batch_tokens"):
+            with self.subTest(missing=key):
+                partial = {**run["settings"], key: settings[key]}
+                path.write_text(json.dumps({**run, "settings": partial}))
+                self.gate(self.original, expected_error="incomplete inference")
+        for key, value in (
+            ("inference", "batched"),
+            ("gpu_batch_tokens", 30000),
+            ("batch_size", 8),
+        ):
+            with self.subTest(key=key):
+                path.write_text(json.dumps({**run, "settings": {**settings, key: value}}))
+                self.gate(self.original)
+
+    def test_batched_gate_checks_values_even_when_all_receptors_agree(self):
+        paths = [self.original / case.pdb / cli.MANIFEST for case in self.cases]
+        run = json.loads(paths[0].read_text())
+        settings = {**run["settings"], "inference": "batched", "gpu_batch_tokens": 30000}
+        for path in paths:
+            path.write_text(json.dumps({**run, "settings": settings}))
+        self.gate(self.original, valid=True)
+        for key, value in (
+            ("inference", "unknown"),
+            ("gpu_batch_tokens", 0),
+            ("gpu_batch_tokens", True),
+            ("batch_size", -1),
+        ):
+            with self.subTest(key=key, value=value):
+                for path in paths:
+                    path.write_text(json.dumps({**run, "settings": {**settings, key: value}}))
+                self.gate(self.original, expected_error=self.cases[0].pdb)
+
     def test_rejects_missing_or_changed_artifacts(self):
         for name in (
             "checkpoints/000001.json.gz",
