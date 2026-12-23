@@ -1,0 +1,10 @@
+split,pdb,component,role,top_k,hit,rank,dca,centroid_error,volume,coverage,all_inside,reference_features,matched_features,median_feature_distance
+dev,2RH1,CAU,orthosteric,1,True,1,1.2629711002235964,0.8179726462419129,8000.0,1.0,True,14,14,2.2736684302807575
+dev,2RH1,CAU,orthosteric,3,True,1,1.2629711002235964,0.8179726462419129,8000.0,1.0,True,14,14,2.2736684302807575
+dev,2RH1,CAU,orthosteric,5,True,1,1.2629711002235964,0.8179726462419129,8000.0,1.0,True,14,14,2.2736684302807575
+dev,7TRP,IXO,orthosteric,1,False,,,,,,,,,
+dev,7TRP,IUE,allosteric,1,False,,,,,,,,,
+dev,7TRP,IXO,orthosteric,3,False,,,,,,,,,
+dev,7TRP,IUE,allosteric,3,False,,,,,,,,,
+dev,7TRP,IXO,orthosteric,5,False,,,,,,,,,
+dev,7TRP,IUE,allosteric,5,False,,,,,,,,,
