@@ -98,7 +98,7 @@ def _alternative(points, method):
             raise ValueError("DBSCAN comparison is limited to 20,000 poses. Use --limit 1024.")
         model = DBSCAN(eps=2.0, min_samples=20)
     elif method == "hdbscan":
-        model = HDBSCAN(min_cluster_size=20, min_samples=5)
+        model = HDBSCAN(min_cluster_size=20, min_samples=5, allow_single_cluster=True)
     else:
         raise ValueError(f"Unknown method: {method}")
     labels = model.fit_predict(points) + 1

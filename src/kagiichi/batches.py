@@ -26,7 +26,7 @@ def _dock(backend, ligands, receptor, scratch, errors):
         return result
     except (ValueError, RuntimeError) as exc:
         if len(ligands) == 1:
-            errors[next(iter(ligands))] = str(exc)
+            errors[next(iter(ligands))] = exc
             return {}
     # Leave the exception scope before retrying to release any GPU tensors held in frames.
     keys = list(ligands)
@@ -66,7 +66,11 @@ def dock_batch(rows, seed, backend, receptor, target: Path):
     with tempfile.TemporaryDirectory(dir=target.parent) as directory:
         scratch = Path(directory)
         predicted = _dock(backend, ligands, receptor, scratch, errors)
-        if errors and not predicted:
+        if (
+            errors
+            and not predicted
+            and all(isinstance(err, RuntimeError) for err in errors.values())
+        ):
             raise RuntimeError(
                 f"Whole batch failed. Retry with --resume. {next(iter(errors.values()))}"
             )

@@ -58,3 +58,10 @@ class DensityTests(unittest.TestCase):
         features, query = pharmacophores(separated, weights(separated), Nearby())
         self.assertGreaterEqual(len(features), 2)
         self.assertFalse(query)
+
+    def test_single_pocket_baselines(self):
+        poses = [pose(i, 0.05 * i) for i in range(20)]
+        for method in ("dbscan", "hdbscan"):
+            with self.subTest(method=method):
+                sites = find_sites(poses, weights(poses), Nearby(), method=method)
+                self.assertEqual(len(sites), 1)

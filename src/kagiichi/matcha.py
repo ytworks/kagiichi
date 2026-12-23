@@ -66,13 +66,16 @@ class MatchaBackend:
         predictions = None
         for stage in (1, 2, 3):
             predictions = self._runner.predict(stage, prepared, protein, predictions, self._seed)
+            if predictions.keys() != prepared.keys():
+                raise ValueError(f"Missing or unexpected ligand IDs at Matcha stage {stage}")
+            for key, samples in predictions.items():
+                if len(samples) != POSES:
+                    raise ValueError(
+                        f"Matcha stage {stage} returned {len(samples)} samples for {key}, expected {POSES}"
+                    )
         accepted = {}
         for key, ligand in prepared.items():
             samples = predictions[key]
-            if len(samples) != POSES:
-                raise ValueError(
-                    f"Matcha returned {len(samples)} samples for {key}, expected {POSES}"
-                )
             # Matcha has undone its random rotation but still centers on C-alpha.
             positions = np.stack(
                 [p["transformed_orig"] + p["full_protein_center"].reshape(1, 3) for p in samples]

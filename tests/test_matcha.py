@@ -123,3 +123,17 @@ class MatchaTests(unittest.TestCase):
             self.assertEqual(dest.read_bytes(), content)
             fetch_models.fetch(root)  # no further HTTP requests available
             verify_models(root)
+
+    def test_incomplete_stage(self):
+        with (
+            TemporaryDirectory() as tmp,
+            patch("kagiichi.matcha.verify_models"),
+            patch("kagiichi.matcha._runtime", return_value=FakeRuntime()),
+            patch.object(FakeRuntime, "predict", return_value={}),
+        ):
+            root = Path(tmp)
+            receptor = root / "receptor.pdb"
+            receptor.write_text("0 0 0")
+            backend = MatchaBackend(root)
+            with self.assertRaisesRegex(ValueError, "stage 1"):
+                backend.dock({"missing": embed(Chem.MolFromSmiles("CCO"), 777)}, receptor, root)

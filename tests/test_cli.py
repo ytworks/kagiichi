@@ -126,3 +126,14 @@ class PipelineTests(unittest.TestCase):
             self.assertEqual(main(self.cmd), 1)
         self.assertFalse((self.out / "sites.csv").exists())
         self.assertIn("geometry_rejected", (self.out / "fragment_status.csv").read_text())
+
+    def test_failed_singleton_does_not_block_next_fragment(self):
+        self.csv.write_text("ID,SMILES\nA,CCO\nB,CCN\nC,CCF\n")
+        self.cmd[-1] = "1"
+        with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()):
+            self.assertEqual(main(self.cmd), 0)
+        with (self.out / "fragment_status.csv").open() as stream:
+            rows = list(csv.DictReader(stream))
+        self.assertEqual(
+            [row["status"] for row in rows], ["geometry_rejected", "inference_failed", "ok"]
+        )
