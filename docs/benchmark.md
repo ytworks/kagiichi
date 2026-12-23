@@ -44,7 +44,7 @@ docker run --rm --gpus "device=$GPU" --network none \
     -v "$PWD/models:/models:ro" \
     -v "$PWD/benchmarks/gpcr/receptors:/benchmark/receptors:ro" \
     -v "$PWD/benchmarks/gpcr/predictions:/benchmark/predictions" \
-    --entrypoint python kagiichi scripts/benchmark_gpcr.py predict \
+    --entrypoint python kagiichi:0.1 scripts/benchmark_gpcr.py predict \
     --root /benchmark --split "$SPLIT" --models /models --seed 777
 uv run --locked python scripts/benchmark_gpcr.py evaluate --split "$SPLIT"
 ```
@@ -72,6 +72,10 @@ uv run --locked python scripts/benchmark_gpcr.py evaluate --split "$SPLIT"
 
 評価目標は主部位の Top-3 が4件中3件以上、アロステリック部位の Top-5 が2件中1件以上、
 かつ的中した主部位の Top-3 の箱が全重原子を収容すること。
-`evaluate --split test --gate` は目標未達で終了コード1を返す。
+`evaluate --split test --gate` は正解と照合する前に、指定した全構造の
+`run_manifest.json` で標準ライブラリ31,577件の処理完了、乱数シード777、
+上位5件以上の出力設定、全構造でのクラスタリング手法の一致を確認する。
+前提条件を満たさない場合は理由を表示し、目標未達の場合と同じく終了コード1を返す。
+試走の結果も `--gate` を外せば集計できる。
 この小規模試験では、アポ構造や未知の受容体に対する性能までは判断できない。
 [Matcha の学習データ](https://arxiv.org/pdf/2510.14586) に類似ポケットが含まれる可能性もある。

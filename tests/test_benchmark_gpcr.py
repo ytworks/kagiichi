@@ -1,9 +1,10 @@
 import csv
+import hashlib
 import io
 import json
 import shutil
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -11,6 +12,7 @@ from unittest.mock import patch
 import gemmi
 import numpy as np
 
+from kagiichi.library import DEFAULT_LIBRARY
 from scripts.benchmark_gpcr import CASES, assignment, evaluate, main, prepare, score, summarize
 
 # Synthetic two-atom ligand. One fusion segment and a second author chain intervene
@@ -168,3 +170,72 @@ class BenchmarkTests(unittest.TestCase):
         self.assertTrue(summarize(rows)["test"]["meets_targets"])
         rows[4]["all_inside"] = False
         self.assertFalse(summarize(rows)["test"]["meets_targets"])
+
+    def test_gate_refuses_incomplete_runs_before_accessing_ground_truth(self):
+        argv = [
+            "benchmark_gpcr.py",
+            "evaluate",
+            "--predictions",
+            str(self.predictions),
+            "--split",
+            "test",
+            "--gate",
+        ]
+        settings = {
+            "library_sha256": hashlib.sha256(DEFAULT_LIBRARY.read_bytes()).hexdigest(),
+            "seed": 777,
+        }
+        full = {
+            "state": "complete",
+            "completed": 31577,
+            "total": 31577,
+            "settings": settings,
+            "top_k": 5,
+            "method": "kde",
+        }
+        for case in CASES:
+            if case.split == "test":
+                directory = self.predictions / case.pdb
+                directory.mkdir()
+                (directory / "run_manifest.json").write_text(json.dumps(full))
+        last = self.predictions / "9EJZ" / "run_manifest.json"
+        for changes, expected in [
+            ({"completed": 1024, "total": 1024}, "31577"),
+            ({"state": "analyzing"}, "complete"),
+            ({"completed": 100}, "31577"),
+            ({"settings": {**settings, "seed": 1}}, "777"),
+            ({"settings": {**settings, "library_sha256": "other"}}, "library"),
+            ({"top_k": 3}, "top_k"),
+            ({"method": "hdbscan"}, "method"),
+        ]:
+            last.write_text(json.dumps({**full, **changes}))
+            with (
+                self.subTest(changes=changes),
+                patch("sys.argv", argv),
+                patch(
+                    "scripts.benchmark_gpcr.evaluate",
+                    return_value={"test": {"meets_targets": True}},
+                ) as evaluate_run,
+                redirect_stderr(io.StringIO()) as errors,
+            ):
+                self.assertNotEqual(main(), 0)
+                self.assertIn("9EJZ", errors.getvalue())
+                self.assertIn(expected, errors.getvalue())
+                evaluate_run.assert_not_called()
+
+        # A partial run is still usable for diagnostics without the gate.
+        with (
+            patch(
+                "scripts.benchmark_gpcr.evaluate", return_value={"test": {"meets_targets": True}}
+            ),
+            patch("sys.argv", argv[:-1]),
+        ):
+            self.assertEqual(main(), 0)
+        last.write_text(json.dumps(full))
+        with (
+            patch(
+                "scripts.benchmark_gpcr.evaluate", return_value={"test": {"meets_targets": True}}
+            ),
+            patch("sys.argv", argv),
+        ):
+            self.assertEqual(main(), 0)

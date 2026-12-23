@@ -16,3 +16,6 @@ data/enamine/*
 !src/**
 **/__pycache__/
 **/*.pyc
+!docker/
+docker/*
+!docker/gpu.txt

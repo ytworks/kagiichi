@@ -8,15 +8,15 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
         build-essential ca-certificates libxrender1 libxext6 libsm6 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
-RUN pip install torch==2.9.1 torchvision==0.24.1 \
+COPY docker/gpu.txt /app/docker/
+RUN pip install -r docker/gpu.txt \
     && python -c "import torch; assert torch.version.cuda == '12.8'"
-RUN pip install rdkit==2026.9.3 prody==2.6.1 posebusters==0.6.5 pandas==2.3.3 \
-        "matcha @ https://github.com/LigandPro/Matcha/archive/24f1578d5e5d56a5b81d0e9ca9a7563596fcfa7f.zip" \
-    && python -c "from matcha.models import MatchaModel; from matcha.utils.posebusters_utils import calc_posebusters"
 
 COPY pyproject.toml LICENSE README.md ./
 COPY data/enamine/desalted.csv data/enamine/
 COPY scripts/fetch_models.py scripts/benchmark_gpcr.py scripts/
 COPY src/ src/
-RUN pip install '.[compare]' && pip check
+RUN pip install --no-deps . && pip check \
+    && python -c "from kagiichi.matcha_runtime import Runtime; from kagiichi.library import DEFAULT_LIBRARY; assert DEFAULT_LIBRARY.is_file()" \
+    && kagiichi --version
 ENTRYPOINT ["python", "-m", "kagiichi"]

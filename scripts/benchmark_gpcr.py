@@ -15,6 +15,7 @@ import gemmi
 import numpy as np
 from rdkit import Chem
 
+from kagiichi.library import DEFAULT_LIBRARY
 from kagiichi.receptor import write_receptor
 
 
@@ -36,6 +37,7 @@ CASES = (
     Case("9EJZ", "test", "R", "F", (("ACH", "H"), ("A1BKS", "G"))),
 )
 TOP_K = (1, 3, 5)
+FULL_COUNT = 31577
 
 
 def _ligand(block: gemmi.cif.Block, chain: gemmi.Chain, component: str, label: str) -> Chem.Mol:
@@ -316,6 +318,32 @@ def evaluate(root: Path, predictions: Path, split: str, cases: list[Case]) -> di
     return summary
 
 
+def validate_full_runs(predictions: Path, cases: list[Case]) -> None:
+    """Do not open any reference ligand until every requested full run is eligible."""
+    library_hash = hashlib.sha256(DEFAULT_LIBRARY.read_bytes()).hexdigest()
+    method = None
+    for case in cases:
+        path = predictions / case.pdb / "run_manifest.json"
+        try:
+            run = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            raise ValueError(f"Cannot read {path}: {exc}") from exc
+        if not isinstance(run, dict) or run.get("state") != "complete":
+            raise ValueError(f"{case.pdb}: run must be complete")
+        if run.get("completed") != FULL_COUNT or run.get("total") != FULL_COUNT:
+            raise ValueError(f"{case.pdb}: expected all {FULL_COUNT} fragments")
+        settings = run.get("settings")
+        if not isinstance(settings, dict) or settings.get("library_sha256") != library_hash:
+            raise ValueError(f"{case.pdb}: expected the bundled Enamine library")
+        if settings.get("seed") != 777:
+            raise ValueError(f"{case.pdb}: expected seed 777")
+        if not isinstance(run.get("top_k"), int) or run["top_k"] < max(TOP_K):
+            raise ValueError(f"{case.pdb}: top_k must be at least {max(TOP_K)}")
+        if not run.get("method") or (method is not None and run["method"] != method):
+            raise ValueError(f"{case.pdb}: use the same clustering method for every receptor")
+        method = run["method"]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -334,7 +362,7 @@ def main() -> int:
     run.add_argument("--batch-size", type=int)
     run.add_argument("--limit", type=int)
     run.add_argument("--resume", action="store_true")
-    assess.add_argument("--gate", action="store_true", help="Exit 1 if test targets are missed")
+    assess.add_argument("--gate", action="store_true", help="Require full runs and test targets")
     args = parser.parse_args()
     cases = [case for case in CASES if args.split in {"all", case.split}]
     if args.command != "prepare" and args.predictions is None:
@@ -342,6 +370,12 @@ def main() -> int:
     if args.command == "evaluate":
         if args.gate and args.split == "dev":
             parser.error("--gate requires --split test or --split all")
+        if args.gate:
+            try:
+                validate_full_runs(args.predictions, cases)
+            except (OSError, ValueError) as exc:
+                print(f"Cannot evaluate --gate: {exc}", file=sys.stderr)
+                return 1
         summary = evaluate(args.root, args.predictions, args.split, cases)
         return int(args.gate and not summary["test"]["meets_targets"])
     for case in cases:
