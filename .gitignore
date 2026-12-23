@@ -12,6 +12,9 @@ dist/
 .coverage
 htmlcov/
 
+# Enamine source archives (only the processed CSV is versioned)
+Enamine_*.zip
+
 # Local review notes and artifacts
 /review-output/
 .DS_Store

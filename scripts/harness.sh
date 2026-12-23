@@ -17,4 +17,6 @@ run "Ruff lint" "${ruff[@]}" check .
 run "Ruff format" "${ruff[@]}" format --check .
 run "モジュールの行数" "${python[@]}" scripts/check_module_size.py
 run "日英 README の対応" "${python[@]}" scripts/check_readme_pair.py
+run "脱塩と統合 CSV のテスト" uv run --no-project --python 3.12 --with rdkit==2026.9.3 \
+    python -m unittest discover -s tests
 exit "$status"
