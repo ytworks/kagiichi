@@ -6,7 +6,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from .batches import load_batch
+from .batches import STATUS, load_batch
 from .matcha import POSES
 
 MANIFEST = "run_manifest.json"
@@ -34,7 +34,8 @@ def geometry_miss(state, out: Path):
 
 def check_empty_prediction(state, out: Path):
     """Never report a failed inference as evidence that a receptor lacks a site."""
-    if state.get("variant_counts", {}).get("inference_failed"):
+    variants = state.get("variant_counts", {})
+    if not isinstance(variants, dict) or variants.get("inference_failed"):
         raise ValueError(f"{out.name}: inference failures in empty prediction")
     status = out / "fragment_status.csv"
     if not status.is_file():
@@ -42,18 +43,20 @@ def check_empty_prediction(state, out: Path):
     observed = Counter()
     with status.open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream, strict=True):
-            outcome = row.get("status")
+            if None in row or any(row.get(field) is None for field in STATUS):
+                raise ValueError(f"{out.name}: incomplete fragment status record")
+            outcome = row["status"]
             observed[outcome] += 1
             if outcome == "inference_failed":
                 raise ValueError(f"{out.name}: inference failures in empty prediction")
             # Older runs could classify a numerical failure or a failed sibling
             # variant as a geometry rejection. Ambiguous records need a rerun.
-            reason = row.get("reason") or ""
+            reason = row["reason"]
             if outcome == "geometry_rejected" and f"nonfinite={POSES}" in reason:
                 raise ValueError(f"{out.name}: no finite coordinates. Rerun prediction.")
             if "variant_counts" not in state and (
                 outcome == "partial"
-                or (outcome == "geometry_rejected" and row.get("variants") != "1" and reason)
+                or (outcome == "geometry_rejected" and row["variants"] != "1" and reason)
             ):
                 raise ValueError(f"{out.name}: ambiguous legacy stereo failure. Rerun prediction.")
     if not observed or observed != state.get("counts"):

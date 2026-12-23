@@ -140,6 +140,11 @@ class EmptyRunTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark.read_sites(self.out)
 
+        (self.out / "fragment_status.csv").write_text(
+            "id,status,variants,valid_poses,reason\nA,geometry_rejected,2,0\n"
+        )
+        with self.assertRaises(ValueError):
+            benchmark.read_sites(self.out)
         (self.out / "fragment_status.csv").unlink()
         with self.assertRaises(ValueError):
             benchmark.read_sites(self.out)
