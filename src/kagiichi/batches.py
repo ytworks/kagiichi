@@ -42,7 +42,7 @@ def _dock(backend, ligands, receptor, scratch, errors):
 def _prepare(rows, seed):
     ligands, records = {}, []
     for i, row in rows:
-        record = {"id": row.uid, "keys": [], "errors": [], "variants": 0, "poses": []}
+        record = {"id": row.uid, "variant_status": {}, "errors": [], "variants": 0, "poses": []}
         records.append(record)
         try:
             mol = parse_fragment(row.smiles)
@@ -56,8 +56,9 @@ def _prepare(rows, seed):
             key = f"f{i}v{j}"
             try:
                 ligands[key] = embed(variant, seed + i * 65537 + j)
-                record["keys"].append(key)
+                record["variant_status"][key] = "prepared"
             except (ValueError, RuntimeError) as exc:
+                record["variant_status"][key] = "preparation_failed"
                 record["errors"].append(f"{key}: {exc}")
     return records, ligands
 
@@ -77,14 +78,18 @@ def dock_batch(rows, seed, backend, receptor, target: Path):
                 f"Whole batch failed. Retry with --resume. {next(iter(errors.values()))}"
             )
         for rec in records:
-            keys = rec.pop("keys")
+            outcomes = rec["variant_status"]
             rejected = []
-            for key in keys:
+            for key, outcome in outcomes.items():
+                if outcome == "preparation_failed":
+                    continue
                 reason = getattr(backend, "rejections", {}).pop(key, None)
                 if key in errors:
+                    outcomes[key] = "inference_failed"
                     rec["errors"].append(f"{key}: {errors[key]}")
                     continue
                 poses = predicted[key]
+                outcomes[key] = "ok" if poses else "geometry_rejected"
                 if not poses and reason:
                     rejected.append(f"{key}: {reason}")
                 if len(poses) > POSES:
@@ -99,12 +104,12 @@ def dock_batch(rows, seed, backend, receptor, target: Path):
             rec["valid_poses"] = sum(len(group["xyz"]) for group in rec["poses"])
             if rec["valid_poses"]:
                 rec["status"] = "partial" if rec["errors"] else "ok"
-            elif not keys:
-                rec["status"] = "preparation_failed"
-            elif all(k in errors for k in keys):
+            elif "inference_failed" in outcomes.values():
                 rec["status"] = "inference_failed"
-            else:
+            elif "geometry_rejected" in outcomes.values():
                 rec["status"] = "geometry_rejected"
+            else:
+                rec["status"] = "preparation_failed"
             rec["reason"] = " | ".join(rec.pop("errors") + rejected)
         temporary = scratch / "batch.json.gz"
         with gzip.open(temporary, "wt", encoding="utf-8") as stream:

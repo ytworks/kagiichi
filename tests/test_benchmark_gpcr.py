@@ -136,6 +136,9 @@ class BenchmarkTests(unittest.TestCase):
             rows = score(self.root, self.predictions, self.case)
         self.assertIn("geometry", message.getvalue())
         self.assertEqual([row["hit"] for row in rows], [False] * 3)
+        with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            summary = evaluate(self.root, self.predictions, "dev", [self.case])
+        self.assertEqual(summary["dev"]["no_valid_poses"]["2RH1"], run["counts"])
         for changes in (
             {"state": "docking"},
             {"completed": 32},

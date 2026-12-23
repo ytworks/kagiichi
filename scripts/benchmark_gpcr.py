@@ -17,7 +17,7 @@ from rdkit import Chem
 
 from kagiichi.library import DEFAULT_LIBRARY, read_library
 from kagiichi.receptor import write_receptor
-from kagiichi.runs import MANIFEST, verify_prediction
+from kagiichi.runs import MANIFEST, geometry_miss, verify_prediction
 
 
 @dataclass(frozen=True)
@@ -134,6 +134,7 @@ def predict(args: argparse.Namespace, case: Case) -> None:
         str(args.predictions / case.pdb),
         "--top-k",
         "5",
+        "--allow-geometry-miss",
     ]
     for option in ("device", "models", "seed", "library", "batch_size", "limit"):
         value = getattr(args, option)
@@ -169,22 +170,18 @@ def _xyz(row: dict, prefix: str = "") -> np.ndarray:
 def read_sites(directory: Path) -> list[Site]:
     # An all-rejected pilot has no sites.csv. Retain its denominator in the
     # diagnostic metrics, while --gate still requires a complete prediction.
-    if not (directory / "sites.csv").exists():
-        run = json.loads((directory / "run_manifest.json").read_text(encoding="utf-8"))
-        total = run.get("total", 0)
-        if (
-            run.get("state") == "no_valid_poses"
-            and run.get("accepted_poses") == 0
-            and run.get("completed") == total
-            and total > 0
-            and run.get("counts") == {"geometry_rejected": total}
-        ):
+    manifest = directory / MANIFEST
+    if manifest.exists():
+        run = json.loads(manifest.read_text(encoding="utf-8"))
+        if geometry_miss(run, directory):
             print(
-                f"{directory.name}: all poses rejected by geometry. Counting misses.",
+                f"{directory.name}: all docked poses rejected by geometry. "
+                f"Counting misses. Fragment counts {run['counts']}",
                 file=sys.stderr,
             )
             return []
-        raise ValueError(f"Missing sites.csv for {directory.name}")
+        if run.get("state") != "complete":
+            raise ValueError(f"{directory.name}: prediction incomplete or failed. Check {manifest}")
     fields = {"X", "Y", "Z", "DX", "DY", "DZ"}
     rows = _read_csv(directory / "sites.csv", fields | {"rank"})
     sites = []
@@ -308,6 +305,12 @@ def summarize(rows: list[dict]) -> dict:
 def evaluate(root: Path, predictions: Path, split: str, cases: list[Case]) -> dict:
     rows = [r for case in cases for r in score(root, predictions, case)]
     summary = summarize(rows)
+    for case in cases:
+        manifest = predictions / case.pdb / MANIFEST
+        if manifest.exists():
+            run = json.loads(manifest.read_text(encoding="utf-8"))
+            if run["state"] == "no_valid_poses":
+                summary[case.split].setdefault("no_valid_poses", {})[case.pdb] = run["counts"]
     destination = predictions / f"evaluation-{split}"
     destination.mkdir(parents=True, exist_ok=True)
     with (destination / "metrics.csv").open("w", newline="", encoding="utf-8") as handle:
@@ -416,14 +419,22 @@ def main() -> int:
             except (OSError, ValueError) as exc:
                 print(f"Cannot evaluate --gate: {exc}", file=sys.stderr)
                 return 1
-        summary = evaluate(args.root, args.predictions, args.split, cases)
+        try:
+            summary = evaluate(args.root, args.predictions, args.split, cases)
+        except (OSError, ValueError, csv.Error) as exc:
+            print(f"Cannot evaluate: {exc}", file=sys.stderr)
+            return 1
         return int(args.gate and not summary["test"]["meets_targets"])
     for case in cases:
         print(args.command, case.pdb, flush=True)
         if args.command == "prepare":
             prepare(args.root, case)
         else:
-            predict(args, case)
+            try:
+                predict(args, case)
+            except subprocess.CalledProcessError as exc:
+                print(f"{case.pdb}: prediction failed (exit {exc.returncode})", file=sys.stderr)
+                return 1
     return 0
 
 

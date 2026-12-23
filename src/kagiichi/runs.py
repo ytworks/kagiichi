@@ -11,6 +11,39 @@ from .batches import load_batch
 MANIFEST = "run_manifest.json"
 
 
+def geometry_miss(state, out: Path):
+    """At least one variant was evaluated and no attempted inference failed."""
+    if state.get("state") != "no_valid_poses" or state.get("accepted_poses") != 0:
+        return False
+    counts = state.get("counts", {})
+    variants = state.get("variant_counts", counts)  # Earlier runs have only per-fragment totals.
+    for group in (counts, variants):
+        if (
+            not isinstance(group, dict)
+            or not group.keys() <= {"geometry_rejected", "preparation_failed"}
+            or not all(type(n) is int and n >= 0 for n in group.values())
+            or not group.get("geometry_rejected")
+        ):
+            return False
+    if state.get("completed") != state.get("total") or state.get("total") != sum(counts.values()):
+        return False
+    # Old checkpoints can conflate a failed stereo variant with a rejected one.
+    # Do not guess the error category from an unstructured message.
+    status = out / "fragment_status.csv"
+    if "variant_counts" not in state and status.exists():
+        with status.open(encoding="utf-8", newline="") as stream:
+            for row in csv.DictReader(stream):
+                if (
+                    row["status"] == "geometry_rejected"
+                    and int(row["variants"]) > 1
+                    and row["reason"]
+                ):
+                    raise ValueError(
+                        f"{out.name}: ambiguous legacy stereo failure. Rerun prediction."
+                    )
+    return True
+
+
 def digest(path):
     with path.open("rb") as file:
         return hashlib.file_digest(file, "sha256").hexdigest()

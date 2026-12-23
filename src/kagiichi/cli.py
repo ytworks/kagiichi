@@ -21,7 +21,15 @@ from .matcha import POSES, MatchaBackend
 from .matcha_models import ESM_WEIGHTS, MATCHA_COMMIT, MATCHA_WEIGHTS
 from .receptor import prepare_receptor
 from .report import report, write_rows
-from .runs import MANIFEST, batch_path, digest, report_hashes, verified_records, verify_reports
+from .runs import (
+    MANIFEST,
+    batch_path,
+    digest,
+    geometry_miss,
+    report_hashes,
+    verified_records,
+    verify_reports,
+)
 
 
 def _store(out, state):
@@ -84,8 +92,12 @@ def _state(args, rows):
     return state
 
 
-def _finish(out, state, records, top_k, method):
+def _finish(out, state, records, top_k, method, *, allow_geometry_miss=False):
     state["counts"] = dict(Counter(rec["status"] for rec in records))
+    if all("variant_status" in rec for rec in records):
+        state["variant_counts"] = dict(
+            Counter(outcome for rec in records for outcome in rec["variant_status"].values())
+        )
     state["accepted_poses"] = sum(rec["valid_poses"] for rec in records)
     write_rows(out / "fragment_status.csv", STATUS, ([rec[k] for k in STATUS] for rec in records))
     state["state"] = "analyzing"
@@ -93,6 +105,9 @@ def _finish(out, state, records, top_k, method):
     if not state["accepted_poses"]:
         state["state"] = "no_valid_poses"
         _store(out, state)
+        if allow_geometry_miss and geometry_miss(state, out):
+            print(json.dumps({"out": str(out), "sites": 0, "counts": state["counts"]}))
+            return
         raise ValueError("No usable poses. See fragment_status.csv")
     poses = list(read_poses(records))
     if len(poses) != state["accepted_poses"]:
@@ -149,7 +164,7 @@ def predict(args):
         verify_reports(out, state, require_hashes=False)
         print(json.dumps({"out": str(out), "sites": state["sites"], "resumed": True}))
         return
-    _finish(out, state, records, args.top_k, "kde")
+    _finish(out, state, records, args.top_k, "kde", allow_geometry_miss=args.allow_geometry_miss)
 
 
 def analyze(args):
@@ -192,6 +207,11 @@ def parser():
     dock.add_argument("--batch-size", type=_positive, default=256)
     dock.add_argument("--limit", type=_positive, help="Seeded sample for development")
     dock.add_argument("--resume", action="store_true")
+    dock.add_argument(
+        "--allow-geometry-miss",
+        action="store_true",
+        help="Return success if every docked variant failed geometry and none failed inference",
+    )
     replay = commands.add_parser("analyze", help="Analyze saved final poses without a GPU")
     replay.add_argument("--run", type=Path, required=True)
     replay.add_argument("--method", choices=("kde", "dbscan", "hdbscan"), default="kde")
