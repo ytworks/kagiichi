@@ -1,8 +1,10 @@
 """Exercise real preparation, batch files, resume, clustering and exports without CUDA."""
 
 import csv
+import gc
 import json
 import unittest
+import weakref
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -152,3 +154,28 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(
             [row["status"] for row in rows], ["geometry_rejected", "inference_failed", "ok"]
         )
+
+    def test_later_ligands_can_reuse_memory_after_a_failed_inference(self):
+        self.csv.write_text("ID,SMILES\nA,CCO\nB,CCN\n")
+
+        class LimitedBackend(FixedBackend):
+            allocation = None
+
+            def dock(self, ligands, receptor, scratch):
+                if "f0v0" in ligands:
+                    buffer = np.zeros(1)
+                    self.allocation = weakref.ref(buffer)
+                    raise RuntimeError("insufficient device memory")
+                gc.collect()
+                if self.allocation() is not None:
+                    raise RuntimeError("previous allocation is still held")
+                return super().dock(ligands, receptor, scratch)
+
+        backend = LimitedBackend()
+        backend.reject = False
+        with patch("kagiichi.cli.MatchaBackend", return_value=backend):
+            self.assertEqual(main(self.cmd), 0)
+        with (self.out / "fragment_status.csv").open() as stream:
+            a, b = csv.DictReader(stream)
+        self.assertIn("insufficient device memory", a["reason"])
+        self.assertEqual(b["status"], "ok")

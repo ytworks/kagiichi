@@ -26,7 +26,9 @@ def _dock(backend, ligands, receptor, scratch, errors):
         return result
     except (ValueError, RuntimeError) as exc:
         if len(ligands) == 1:
-            errors[next(iter(ligands))] = exc
+            # Keeping the original exception would pin the traceback and its GPU tensors.
+            category = RuntimeError if isinstance(exc, RuntimeError) else ValueError
+            errors[next(iter(ligands))] = category(str(exc))
             return {}
     # Leave the exception scope before retrying to release any GPU tensors held in frames.
     keys = list(ligands)
