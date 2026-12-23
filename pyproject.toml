@@ -1,0 +1,8 @@
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
+# 行の折り返しは formatter に任せ、日本語の全角記号を許可する。
+ignore = ["E501", "RUF001", "RUF002", "RUF003"]
