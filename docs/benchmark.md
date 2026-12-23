@@ -40,7 +40,8 @@ mkdir -p benchmarks/gpcr/predictions
 ```bash
 GPU=0
 SPLIT=dev
-docker run --rm --gpus "device=$GPU" --network none \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  --gpus "device=$GPU" --network none \
     -v "$PWD/models:/models:ro" \
     -v "$PWD/benchmarks/gpcr/receptors:/benchmark/receptors:ro" \
     -v "$PWD/benchmarks/gpcr/predictions:/benchmark/predictions" \
@@ -79,3 +80,38 @@ uv run --locked python scripts/benchmark_gpcr.py evaluate --split "$SPLIT"
 試走の結果も `--gate` を外せば集計できる。
 この小規模試験では、アポ構造や未知の受容体に対する性能までは判断できない。
 [Matcha の学習データ](https://arxiv.org/pdf/2510.14586) に類似ポケットが含まれる可能性もある。
+
+## 開発用2構造での予備試験
+
+標準ライブラリからシード777で同じ64件を抽出した。立体異性体は計67件で、
+受容体ごとに最終段536ポーズを評価した。予測には正解リガンドを渡していない。
+Matcha の固定版と検証済み重みを使い、Mac 上の試験に限って PyTorch 2.15.0 の
+MPS で推論できるようデバイス処理を変更した。バッチは32件、倍精度テンソルは
+単精度に変換し、幾何検査は CPU で実行した。製品の CLI は CUDA 専用。
+Docker イメージと全件推論の検証は残っている。
+
+| 受容体 | 採用された構造数 | 採用ポーズ数 | 候補数 | 主部位 | アロステリック部位 |
+| --- | --- | --- | --- | --- | --- |
+| 2RH1 | 38 | 146 | 1 | 1位、DCA 1.29 Å | 評価対象外 |
+| 7TRP | 0 | 0 | 0 | 未的中 | 未的中 |
+
+2RH1 の中心は (−30.371, 9.150, 6.906) Å で、CAU の重原子重心との距離は
+0.86 Å。各辺20 Å の箱に22重原子すべてが収まった。同じ種類の予測点までの
+距離は正解の14特徴点で中央値2.26 Å。トップ候補の箱は ankyra の Vina と
+Uni-Dock2 の `--dry-run` で中心・辺長が一致し、3点のクエリは kagiana の
+`validate` を通過した。
+
+同じポーズで再解析すると、2RH1 は重み付き KDE と DBSCAN で同じ箱になり、
+HDBSCAN では支持数の条件を満たす候補がなかった。標準に KDE と Watershed を
+選んだ理由は、骨格ごとの重みを密度に反映でき、隣り合う密度ピークを分けられるため。
+この規模では手法間の精度差を判断できない。
+
+7TRP は全件が幾何検査で除外された。別途4件で検査の内訳を記録したところ、
+32ポーズすべてが原子間衝突と体積重複の両方に抵触した。
+全件が `geometry_rejected` となると CLI は実行記録とステータスを残して
+終了コード1を返す。診断用の `evaluate` ではこのケースも分母に含めた。
+不完全な実行や推論失敗は集計で未的中扱いにしない。
+
+追加の切り分けとして、重原子が7個以下の146件からシード777で64件を抽出し、
+同じ条件で 7TRP を再試験した。8件から10ポーズが検査を通ったが、部位の採用条件
+（20構造以上かつ5骨格以上）を満たす候補はなかった。上表の結果とこの試験は別に扱う。

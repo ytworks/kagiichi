@@ -8,12 +8,13 @@ kagiichi searches an entire receptor for small-molecule binding sites. It docks 
 
 ## Running on one GPU
 
-Use Linux x86-64, Docker with NVIDIA Container Toolkit and a driver compatible with CUDA 12.8. Build the image in the repository root. The second command downloads the pinned Matcha and ESM2 weights into a separate directory and verifies SHA-256 checksums.
+Use Linux x86-64, Docker with NVIDIA Container Toolkit and a driver compatible with CUDA 12.8. Build the image in the repository root. Running with your own user ID keeps the output files accessible on the host. The first container downloads the pinned Matcha and ESM2 weights into a separate directory and verifies SHA-256 checksums.
 
 ```bash
 docker build -t kagiichi:0.1 .
 mkdir -p models results
-docker run --rm -v "$PWD/models:/models" --entrypoint python \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD/models:/models" --entrypoint python \
   kagiichi:0.1 scripts/fetch_models.py --models /models
 ```
 
@@ -21,7 +22,8 @@ Place `protein.pdb` in the current directory and select an idle GPU. Only the se
 
 ```bash
 GPU=0
-docker run --rm --gpus "device=$GPU" --network none \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  --gpus "device=$GPU" --network none \
   -v "$PWD/models:/models:ro" -v "$PWD/protein.pdb:/input/protein.pdb:ro" \
   -v "$PWD/results:/results" kagiichi:0.1 predict \
   --receptor /input/protein.pdb --out /results/run --device cuda:0 --top-k 5 --seed 777
@@ -29,7 +31,7 @@ docker run --rm --gpus "device=$GPU" --network none \
 
 The first model of a PDB or mmCIF is used. Standard protein residues with a Cα are kept in the original frame. Remove fusion domains and unwanted partner chains before running or select author chains with repeated `--chain` options. An external `--library` must be a mounted CSV with unique `z_id,smiles` or `ID,SMILES` rows. Provide desalted molecules in the desired charge states.
 
-Add `--resume` to the same invocation to continue. The default `--batch-size 256` controls checkpoint frequency. Failed batches are split. Check `fragment_status.csv` for preparation failures, inference failures, partial variants and rejected poses. Use a fresh output path if settings or input data change.
+Add `--resume` to the same invocation to continue. The default `--batch-size 256` controls checkpoint frequency. Failed batches are split. Check `fragment_status.csv` for preparation failures, inference failures, partial variants and rejected poses. For a variant with no retained pose, `reason` lists rejection counts by check. One pose may fail multiple checks. Completed runs also check report integrity on resume. If files are missing or changed, use `analyze` with a fresh output path. Changes to settings or input data require a new run.
 
 ## Using the results
 

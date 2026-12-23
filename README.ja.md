@@ -8,12 +8,13 @@ kagiichi はタンパク質全体から低分子の結合部位を探索しま�
 
 ## GPU 1枚での実行
 
-Linux x86-64、NVIDIA Container Toolkit を利用できる Docker、CUDA 12.8 対応ドライバーを使用します。リポジトリのルートでイメージをビルドしてください。2つ目の Docker コマンドは版を固定した Matcha と ESM2 の重みを別ディレクトリに取得して SHA-256 を検証します。
+Linux x86-64、NVIDIA Container Toolkit を利用できる Docker、CUDA 12.8 対応ドライバーを使用します。リポジトリのルートでイメージをビルドしてください。ホスト側で結果を読めるよう、実行時には自分のユーザー ID を渡します。最初のコンテナで、版を固定した Matcha と ESM2 の重みを別ディレクトリに取得して SHA-256 を検証します。
 
 ```bash
 docker build -t kagiichi:0.1 .
 mkdir -p models results
-docker run --rm -v "$PWD/models:/models" --entrypoint python \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  -v "$PWD/models:/models" --entrypoint python \
   kagiichi:0.1 scripts/fetch_models.py --models /models
 ```
 
@@ -21,7 +22,8 @@ docker run --rm -v "$PWD/models:/models" --entrypoint python \
 
 ```bash
 GPU=0
-docker run --rm --gpus "device=$GPU" --network none \
+docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
+  --gpus "device=$GPU" --network none \
   -v "$PWD/models:/models:ro" -v "$PWD/protein.pdb:/input/protein.pdb:ro" \
   -v "$PWD/results:/results" kagiichi:0.1 predict \
   --receptor /input/protein.pdb --out /results/run --device cuda:0 --top-k 5 --seed 777
@@ -29,7 +31,7 @@ docker run --rm --gpus "device=$GPU" --network none \
 
 PDB または mmCIF の第1モデルから Cα のある標準アミノ酸残基を元の座標系で抽出します。融合ドメインや不要な相手鎖は事前に除いてください。`--chain` を繰り返すと著者指定の鎖 ID を選べます。外部ライブラリは CSV をマウントし `--library` で指定します。列は `z_id,smiles` または `ID,SMILES` とし、一意の ID と必要な電荷状態の脱塩済み分子を用意してください。
 
-中断後は同じコマンドに `--resume` を追加します。既定の `--batch-size 256` ごとに結果を保存し、失敗したバッチは分割します。前処理や推論の失敗、一部の立体異性体の失敗、幾何検査での除外は `fragment_status.csv` に記録します。条件や入力を変える場合は新しい出力先を指定してください。
+中断後は同じコマンドに `--resume` を追加します。既定の `--batch-size 256` ごとに結果を保存し、失敗したバッチは分割します。前処理や推論の失敗、一部の立体異性体の失敗、幾何検査での除外は `fragment_status.csv` に記録します。採用ポーズがない立体異性体では、`reason` に検査項目別の除外数を記録します。1ポーズが複数項目で除外される場合があります。完了済みの結果も再開時に整合性を確認します。出力ファイルを削除・編集した場合は `analyze` で別の出力先に再生成できます。条件や入力を変える場合は新しい出力先で再実行してください。
 
 ## 結果の利用
 
