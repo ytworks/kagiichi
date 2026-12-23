@@ -15,8 +15,9 @@ import gemmi
 import numpy as np
 from rdkit import Chem
 
-from kagiichi.library import DEFAULT_LIBRARY
+from kagiichi.library import DEFAULT_LIBRARY, read_library
 from kagiichi.receptor import write_receptor
+from kagiichi.runs import MANIFEST, verify_prediction
 
 
 @dataclass(frozen=True)
@@ -336,12 +337,15 @@ def evaluate(root: Path, predictions: Path, split: str, cases: list[Case]) -> di
     return summary
 
 
-def validate_full_runs(predictions: Path, cases: list[Case]) -> None:
+def validate_full_runs(
+    root: Path, predictions: Path, cases: list[Case], source: Path | None
+) -> None:
     """Do not open any reference ligand until every requested full run is eligible."""
     library_hash = hashlib.sha256(DEFAULT_LIBRARY.read_bytes()).hexdigest()
     method = None
+    runs = {}
     for case in cases:
-        path = predictions / case.pdb / "run_manifest.json"
+        path = predictions / case.pdb / MANIFEST
         try:
             run = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
@@ -357,9 +361,24 @@ def validate_full_runs(predictions: Path, cases: list[Case]) -> None:
             raise ValueError(f"{case.pdb}: expected seed 777")
         if not isinstance(run.get("top_k"), int) or run["top_k"] < max(TOP_K):
             raise ValueError(f"{case.pdb}: top_k must be at least {max(TOP_K)}")
-        if not run.get("method") or (method is not None and run["method"] != method):
+        if run.get("method") not in ("kde", "dbscan", "hdbscan") or (
+            method is not None and run["method"] != method
+        ):
             raise ValueError(f"{case.pdb}: use the same clustering method for every receptor")
         method = run["method"]
+        runs[case.pdb] = run
+
+    # Check all inexpensive eligibility conditions before opening any large batch.
+    library = read_library(DEFAULT_LIBRARY)
+    for pdb, run in runs.items():
+        try:
+            metadata = json.loads((root / "references" / pdb / "source.json").read_text())
+            original = None if source is None else source / pdb
+            verify_prediction(
+                predictions / pdb, run, library, metadata["receptor_sha256"], original
+            )
+        except (OSError, ValueError, KeyError, TypeError, EOFError, csv.Error) as exc:
+            raise ValueError(f"{pdb}: cannot verify prediction: {exc}") from exc
 
 
 def main() -> int:
@@ -381,6 +400,9 @@ def main() -> int:
     run.add_argument("--limit", type=int)
     run.add_argument("--resume", action="store_true")
     assess.add_argument("--gate", action="store_true", help="Require full runs and test targets")
+    assess.add_argument(
+        "--source-predictions", type=Path, help="Original runs for gated reanalysis"
+    )
     args = parser.parse_args()
     cases = [case for case in CASES if args.split in {"all", case.split}]
     if args.command != "prepare" and args.predictions is None:
@@ -390,7 +412,7 @@ def main() -> int:
             parser.error("--gate requires --split test or --split all")
         if args.gate:
             try:
-                validate_full_runs(args.predictions, cases)
+                validate_full_runs(args.root, args.predictions, cases, args.source_predictions)
             except (OSError, ValueError) as exc:
                 print(f"Cannot evaluate --gate: {exc}", file=sys.stderr)
                 return 1

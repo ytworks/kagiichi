@@ -21,13 +21,7 @@ from .matcha import POSES, MatchaBackend
 from .matcha_models import ESM_WEIGHTS, MATCHA_COMMIT, MATCHA_WEIGHTS
 from .receptor import prepare_receptor
 from .report import report, write_rows
-
-MANIFEST = "run_manifest.json"
-
-
-def _digest(path):
-    with path.open("rb") as file:
-        return hashlib.file_digest(file, "sha256").hexdigest()
+from .runs import MANIFEST, batch_path, digest, report_hashes, verified_records, verify_reports
 
 
 def _store(out, state):
@@ -52,8 +46,8 @@ def _settings(args):
         "esm": ESM_WEIGHTS,
         "rdkit": rdBase.rdkitVersion,
         "poses_per_variant": POSES,
-        "library_sha256": _digest(args.library),
-        "input_sha256": _digest(args.receptor),
+        "library_sha256": digest(args.library),
+        "input_sha256": digest(args.receptor),
         "chains": args.chain,
         "batch_size": args.batch_size,
         "limit": args.limit,
@@ -70,7 +64,7 @@ def _state(args, rows):
         state = json.loads((out / MANIFEST).read_text())
         if "batches" not in state:
             raise ValueError("Resume requires the original prediction directory, not a reanalysis")
-        if state["settings"] != settings or state["receptor_sha256"] != _digest(
+        if state["settings"] != settings or state["receptor_sha256"] != digest(
             out / "receptor.pdb"
         ):
             raise ValueError("Resume refused: input, models, settings or prepared receptor changed")
@@ -80,7 +74,7 @@ def _state(args, rows):
     (out / "checkpoints").mkdir()
     state = {
         "settings": settings,
-        "receptor_sha256": _digest(out / "receptor.pdb"),
+        "receptor_sha256": digest(out / "receptor.pdb"),
         "total": len(rows),
         "completed": 0,
         "batches": [],
@@ -88,39 +82,6 @@ def _state(args, rows):
     }
     _store(out, state)
     return state
-
-
-def _batch_path(root, index):
-    return root / "checkpoints" / f"{index:06d}.json.gz"
-
-
-def _load(root, state, rows=None):
-    records = []
-    for index, metadata in enumerate(state["batches"]):
-        file = _batch_path(root, index)
-        if _digest(file) != metadata["sha256"]:
-            raise ValueError(f"Corrupt checkpoint: {file}")
-        start = len(records)
-        chunk = load_batch(
-            file, None if rows is None else [r.uid for r in rows[start : start + metadata["count"]]]
-        )
-        if len(chunk) != metadata["count"]:
-            raise ValueError(f"Incomplete checkpoint: {file}")
-        records.extend(chunk)
-    if len(records) != state["completed"] or len(records) > state["total"]:
-        raise ValueError("Checkpoint count mismatch")
-    return records
-
-
-def _reports(out, sites):
-    files = ["sites.csv", "viewer.html", "fragment_status.csv"]
-    for rank in range(1, sites + 1):
-        folder = f"sites/{rank:02d}"
-        for name in ("box.csv", "pharmacophores.csv", "residues.csv", "representative_poses.sdf"):
-            files.append(f"{folder}/{name}")
-        if (out / folder / "kagiana.csv").is_file():
-            files.append(f"{folder}/kagiana.csv")
-    return {name: _digest(out / name) for name in files}
 
 
 def _finish(out, state, records, top_k, method):
@@ -138,7 +99,7 @@ def _finish(out, state, records, top_k, method):
         raise ValueError("Pose count mismatch")
     start = time.monotonic()
     summary = report(out, poses, seed=state["settings"]["seed"], top_k=top_k, method=method)
-    state["reports"] = _reports(out, summary["sites"])
+    state["reports"] = report_hashes(out, summary["sites"])
     state.update(summary, state="complete", analysis_seconds=round(time.monotonic() - start, 3))
     _store(out, state)
     print(json.dumps({"out": str(out), **summary}, ensure_ascii=False))
@@ -156,7 +117,7 @@ def predict(args):
         rows = [rows[i] for i in indices]
     out = args.out
     state = _state(args, rows)
-    records = _load(out, state, rows)
+    records = list(verified_records(out, state, rows))
     if len(records) < len(rows):
         backend = MatchaBackend(args.models, args.device, args.seed)
         if "torch" in sys.modules:
@@ -167,7 +128,7 @@ def predict(args):
                 )
         for start in range(len(records), len(rows), args.batch_size):
             chunk = rows[start : start + args.batch_size]
-            target = _batch_path(out, len(state["batches"]))
+            target = batch_path(out, len(state["batches"]))
             before = time.monotonic()
             dock_batch(
                 list(enumerate(chunk, start)), args.seed, backend, out / "receptor.pdb", target
@@ -177,7 +138,7 @@ def predict(args):
             state["batches"].append(
                 {
                     "count": len(result),
-                    "sha256": _digest(target),
+                    "sha256": digest(target),
                     "seconds": round(time.monotonic() - before, 3),
                 }
             )
@@ -185,31 +146,25 @@ def predict(args):
             _store(out, state)
             print(f"{len(records)}/{len(rows)} fragments processed", file=sys.stderr, flush=True)
     if state["state"] == "complete":
-        try:
-            reports = _reports(out, state["sites"])
-        except FileNotFoundError as exc:
-            raise ValueError(
-                f"Missing report {exc.filename}. Run kagiichi analyze into a new directory."
-            ) from exc
-        if "reports" in state and reports != state["reports"]:
-            raise ValueError("Reports changed. Run kagiichi analyze into a new directory.")
+        verify_reports(out, state, require_hashes=False)
         print(json.dumps({"out": str(out), "sites": state["sites"], "resumed": True}))
         return
     _finish(out, state, records, args.top_k, "kde")
 
 
 def analyze(args):
-    original = json.loads((args.run / MANIFEST).read_text())
+    raw_manifest = (args.run / MANIFEST).read_bytes()
+    original = json.loads(raw_manifest)
     if original.get("completed") != original.get("total") or "batches" not in original:
         raise ValueError("Use a prediction run with all docking batches complete")
     pdb = args.run / "receptor.pdb"
-    if original["receptor_sha256"] != _digest(pdb):
+    if original["receptor_sha256"] != digest(pdb):
         raise ValueError("Prepared receptor checksum mismatch")
-    records = _load(args.run, original)
+    records = list(verified_records(args.run, original))
     _new_folder(args.out)
     shutil.copyfile(pdb, args.out / "receptor.pdb")
     state = {k: original[k] for k in ("settings", "total", "completed", "receptor_sha256")}
-    state["source_manifest_sha256"] = _digest(args.run / MANIFEST)
+    state["source_manifest_sha256"] = hashlib.sha256(raw_manifest).hexdigest()
     _finish(args.out, state, records, args.top_k, args.method)
 
 

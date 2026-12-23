@@ -1,0 +1,174 @@
+"""Exercise the public benchmark gate on real prediction and replay artifacts."""
+
+import csv
+import io
+import json
+import shutil
+import sys
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+from rdkit import Chem
+
+from kagiichi import cli
+from scripts import benchmark_gpcr as benchmark
+
+
+class TwoSites:
+    def dock(self, ligands, receptor, scratch):
+        result = {}
+        for key, ligand in ligands.items():
+            result[key] = []
+            for center in ([0, 0, 0], [25, 0, 0]):
+                mol = Chem.RemoveAllHs(ligand)
+                xyz = mol.GetConformer().GetPositions()
+                mol.GetConformer().SetPositions(xyz - xyz.mean(axis=0) + center)
+                result[key].append(mol)
+        return result
+
+
+class GateTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.library = self.root / "fragments.csv"
+        self.library.write_text(
+            "ID,SMILES\n"
+            + "".join(f"{a}{b},N{'C' * a}O{'C' * b}\n" for a in range(1, 6) for b in range(1, 6))
+        )
+        self.enterContext(patch.object(benchmark, "DEFAULT_LIBRARY", self.library))
+        self.enterContext(patch.object(benchmark, "FULL_COUNT", 25))
+        pdb = self.root / "input.pdb"
+        pdb.write_text(
+            "ATOM      1  CA  ALA A  10       9.000 -20.000   3.000  1.00 25.00           C\nEND\n"
+        )
+        self.cases = [c for c in benchmark.CASES if c.split == "test"]
+        self.original = self.root / "runs"
+        entry = self.original / self.cases[0].pdb
+        with (
+            patch.object(cli, "MatchaBackend", return_value=TwoSites()),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(
+                cli.main(
+                    [
+                        "predict",
+                        "--receptor",
+                        str(pdb),
+                        "--library",
+                        str(self.library),
+                        "--batch-size",
+                        "16",
+                        "--out",
+                        str(entry),
+                    ]
+                ),
+                0,
+            )
+        run = json.loads((entry / cli.MANIFEST).read_text())
+        self.assertEqual(run["sites"], 2)
+        for case in self.cases:
+            if case != self.cases[0]:
+                shutil.copytree(entry, self.original / case.pdb)
+            ref = self.root / "references" / case.pdb
+            ref.mkdir(parents=True)
+            (ref / "source.json").write_text(
+                json.dumps({"receptor_sha256": run["receptor_sha256"]})
+            )
+            for i, (name, _) in enumerate(case.ligands):
+                ligand = Chem.MolFromSmiles("CO")
+                conf = Chem.Conformer(2)
+                conf.SetAtomPosition(0, (25.0 * i, 0, 0))
+                conf.SetAtomPosition(1, (25.0 * i + 1.4, 0, 0))
+                ligand.AddConformer(conf)
+                Chem.MolToMolFile(ligand, str(ref / f"{name}.mol"))
+        self.last = self.original / self.cases[-1].pdb
+
+    def gate(self, predictions, *extra, valid=False, expected_error=None):
+        argv = [
+            "benchmark_gpcr.py",
+            "evaluate",
+            "--root",
+            str(self.root),
+            "--split",
+            "test",
+            "--predictions",
+            str(predictions),
+            "--gate",
+            *extra,
+        ]
+        with (
+            patch.object(sys, "argv", argv),
+            redirect_stderr(io.StringIO()) as err,
+            redirect_stdout(io.StringIO()),
+        ):
+            if valid:
+                self.assertEqual(benchmark.main(), 0, err.getvalue())
+            else:
+                with patch.object(Chem, "MolFromMolFile", wraps=Chem.MolFromMolFile) as read:
+                    self.assertEqual(benchmark.main(), 1)
+                    read.assert_not_called()
+                self.assertIn(expected_error or self.last.name, err.getvalue())
+
+    def test_rejects_synchronized_box_edits_before_reading_any_ligands(self):
+        self.gate(self.original, valid=True)
+        for file in [self.last / "sites.csv", self.last / "sites/01/box.csv"]:
+            with file.open() as stream:
+                rows = list(csv.reader(stream))
+            rows[1][rows[0].index("X")] = "100"
+            with file.open("w") as stream:
+                csv.writer(stream).writerows(rows)
+        self.gate(self.original)
+
+    def test_rejects_missing_or_changed_artifacts(self):
+        for name in (
+            "checkpoints/000001.json.gz",
+            "sites/01/pharmacophores.csv",
+            "sites.csv",
+            "fragment_status.csv",
+            "receptor.pdb",
+        ):
+            file = self.last / name
+            raw = file.read_bytes()
+            for change in ["edited", "missing"]:
+                with self.subTest(file=name, change=change):
+                    if change == "edited":
+                        file.write_bytes(raw + b"\n")
+                    else:
+                        file.unlink()
+                    try:
+                        self.gate(self.original)
+                    finally:
+                        file.write_bytes(raw)
+        manifest = self.last / cli.MANIFEST
+        run = json.loads(manifest.read_text())
+        for key, value in (("reports", {}), ("sites", 1), ("batches", [])):
+            with self.subTest(key=key):
+                manifest.write_text(json.dumps({**run, key: value}))
+                self.gate(self.original)
+
+    def test_replay_must_match_the_source_run_and_its_checkpoints(self):
+        replay = self.root / "replay"
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(
+                cli.main(
+                    ["analyze", "--run", str(self.last), "--out", str(replay / self.last.name)]
+                ),
+                0,
+            )
+        for case in self.cases[:-1]:
+            shutil.copytree(replay / self.last.name, replay / case.pdb)
+        self.gate(replay, expected_error="--source-predictions")
+        self.gate(replay, "--source-predictions", str(self.original), valid=True)
+        source_manifest = self.last / cli.MANIFEST
+        raw = source_manifest.read_bytes()
+        source_manifest.write_bytes(raw + b"\n")
+        self.gate(replay, "--source-predictions", str(self.original))
+        source_manifest.write_bytes(raw)
+        (self.last / "checkpoints/000000.json.gz").unlink()
+        self.gate(replay, "--source-predictions", str(self.original))

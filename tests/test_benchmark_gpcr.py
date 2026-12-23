@@ -257,10 +257,13 @@ class BenchmarkTests(unittest.TestCase):
         ):
             self.assertEqual(main(), 0)
         last.write_text(json.dumps(full))
+        # Matching metadata alone cannot establish that docking took place.
         with (
             patch(
                 "scripts.benchmark_gpcr.evaluate", return_value={"test": {"meets_targets": True}}
-            ),
+            ) as evaluate_run,
             patch("sys.argv", argv),
+            redirect_stderr(io.StringIO()),
         ):
-            self.assertEqual(main(), 0)
+            self.assertEqual(main(), 1)
+            evaluate_run.assert_not_called()
