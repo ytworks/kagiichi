@@ -30,6 +30,7 @@ from .runs import (
     verified_records,
     verify_reports,
 )
+from .search import GLOBAL_POSES, RADIUS, plan
 
 
 def _store(out, state):
@@ -191,6 +192,20 @@ def analyze(args):
     _finish(args.out, state, records, args.top_k, args.method)
 
 
+def preview_regions(args):
+    """Preview exactly the centers used at inference without a model or a GPU."""
+    with tempfile.TemporaryDirectory() as folder:
+        receptor = Path(folder) / "receptor.pdb"
+        prepare_receptor(args.receptor, receptor, args.chain)
+        regions = plan(receptor)
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    with args.out.open("x", encoding="utf-8", newline="") as stream:
+        writer = csv.writer(stream, lineterminator="\n")
+        writer.writerow(("region", "pose0", "X", "Y", "Z", "radius"))
+        for slot, center in enumerate(regions):
+            writer.writerow((slot + 1, slot + GLOBAL_POSES, *center, RADIUS))
+
+
 def _positive(text):
     if int(text) < 1:
         raise argparse.ArgumentTypeError("Expected an integer >= 1")
@@ -216,8 +231,11 @@ def parser():
     root.add_argument("--version", action="version", version=__version__)
     commands = root.add_subparsers(dest="command", required=True)
     dock = commands.add_parser("predict", help="Run blind Matcha docking on a single NVIDIA GPU")
-    dock.add_argument("--receptor", type=Path, required=True, help="PDB or mmCIF receptor")
-    dock.add_argument("--chain", action="append", help="Author chain ID (repeatable)")
+    preview = commands.add_parser("regions", help="Preview receptor-only search centers on CPU")
+    preview.add_argument("--out", type=Path, required=True, help="New CSV file")
+    for command in (dock, preview):
+        command.add_argument("--receptor", type=Path, required=True, help="PDB or mmCIF receptor")
+        command.add_argument("--chain", action="append", help="Author chain ID (repeatable)")
     dock.add_argument(
         "--library", type=Path, default=DEFAULT_LIBRARY, help="z_id,smiles or ID,SMILES CSV"
     )
@@ -249,6 +267,8 @@ def main(argv=None):
             if args.seed < 0:
                 raise ValueError("Seed must be nonnegative")
             predict(args)
+        elif args.command == "regions":
+            preview_regions(args)
         else:
             analyze(args)
     except (OSError, ValueError, RuntimeError, ImportError, csv.Error, EOFError) as exc:
