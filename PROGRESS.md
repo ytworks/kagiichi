@@ -89,6 +89,13 @@
   Docker と手元の `evaluate --split test --gate` は両方とも終了1で、集計 JSON は一致した。
   [順位別の結果](docs/gpcr/cuda-test.csv)と[箱の一覧](docs/gpcr/cuda-boxes.csv)を記録した。
   手元の `benchmarks/gpcr/batched/<PDB>/` に HTML、部位別 CSV とチェックポイントを保存した。
+- GPT-6.2 Sol が `5a4bb1b` で前回の4件の修正を再確認した。新たなコード上の指摘はなく、
+  保存済みの全744バッチから同じ精度判定を再現した。今回のハーネスは終了0（CPU 60件成功、
+  CUDA 2件はスキップ）。再現手順は手元の `review-output/pr-3/review.md` に追記した。
+
+- [全件評価](docs/benchmark.md#開発用の-cuda-全件結果)と[試走](docs/benchmark.md#cuda-の動作確認)の
+  計時範囲の説明を修正した（Sol の P3）。両推論方式とも初回バッチに ESM2 の読み込みと
+  受容体の処理を含むことを模擬時計で再現した。事前に読み込みを済ませた速度比較は変更なし。
 
 ### 次の確認
 
