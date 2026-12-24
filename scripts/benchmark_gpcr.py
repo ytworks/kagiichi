@@ -20,6 +20,7 @@ from kagiichi.library import DEFAULT_LIBRARY, read_library
 from kagiichi.matcha import DEFAULT_GPU_BATCH_TOKENS, INFERENCE_MODES
 from kagiichi.receptor import write_receptor
 from kagiichi.runs import MANIFEST, check_empty_prediction, geometry_miss, verify_prediction
+from kagiichi.search import validate_plan
 
 
 @dataclass(frozen=True)
@@ -146,6 +147,7 @@ def predict(args: argparse.Namespace, case: Case) -> None:
         "batch_size",
         "inference",
         "gpu_batch_tokens",
+        "search",
         "limit",
     ):
         value = getattr(args, option)
@@ -153,6 +155,8 @@ def predict(args: argparse.Namespace, case: Case) -> None:
             command.extend(["--" + option.replace("_", "-"), str(value)])
     if args.resume:
         command.append("--resume")
+    if args.trace_stages:
+        command.append("--trace-stages")
     subprocess.run(command, check=True)
 
 
@@ -368,10 +372,16 @@ def _validate_inference_settings(runs: dict) -> None:
             raise ValueError(f"{pdb}: invalid inference mode")
         if any(type(n) is not int or n < 1 for n in (tokens, size)):
             raise ValueError(f"{pdb}: expected positive integer gpu_batch_tokens and batch_size")
-        current = (mode, tokens, size)
+        current = (
+            mode,
+            tokens,
+            size,
+            settings.get("search", "global"),
+            settings.get("trace_stages", False),
+        )
         if expected is not None and current != expected:
             raise ValueError(
-                f"{pdb}: use the same inference mode and batch sizes for every receptor"
+                f"{pdb}: use the same inference mode and batch sizes, search and tracing for every receptor"
             )
         expected = current
 
@@ -409,6 +419,11 @@ def validate_full_runs(
 
     # Check all inexpensive eligibility conditions before opening any large batch.
     _validate_inference_settings(runs)
+    for pdb, run in runs.items():
+        try:
+            validate_plan(run["settings"], predictions / pdb / "receptor.pdb")
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise ValueError(f"{pdb}: cannot verify search settings: {exc}") from exc
     library = read_library(DEFAULT_LIBRARY)
     for pdb, run in runs.items():
         try:

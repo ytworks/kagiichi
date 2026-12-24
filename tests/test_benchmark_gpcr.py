@@ -169,6 +169,11 @@ class BenchmarkTests(unittest.TestCase):
             str(self.root),
             "--split",
             "dev",
+            "--inference",
+            "batched",
+            "--search",
+            "regional",
+            "--trace-stages",
             "--resume",
         ]
         with (
@@ -185,6 +190,9 @@ class BenchmarkTests(unittest.TestCase):
                 self.root / "receptors" / f"{case.pdb}.pdb",
             )
             self.assertEqual(args[args.index("--device") + 1], "cuda:0")
+            self.assertEqual(args[args.index("--inference") + 1], "batched")
+            self.assertEqual(args[args.index("--search") + 1], "regional")
+            self.assertIn("--trace-stages", args)
             self.assertIn("--resume", args)
             self.assertNotIn("references", " ".join(args))
             self.assertNotIn("--limit", args)

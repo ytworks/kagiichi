@@ -12,6 +12,7 @@ import numpy as np
 from rdkit import Chem
 
 from .matcha_models import verify_models
+from .search import MODES, plan
 
 POSES = 8
 INFERENCE_MODES = ("matcha", "batched")
@@ -19,24 +20,53 @@ DEFAULT_GPU_BATCH_TOKENS = 15_000
 _FAST_CHECKS = ("not_too_far_away", "no_internal_clash", "no_clashes", "no_volume_clash")
 
 
-def _valid_poses(mol: Chem.Mol, positions: np.ndarray, checks: dict):
+def _geometry_flags(checks, count, *, strict=False):
     flags = {key: np.asarray(checks.get(key)) for key in _FAST_CHECKS}
-    if any(values.shape != (len(positions),) for values in flags.values()):
+    if any(values.shape != (count,) for values in flags.values()):
         raise ValueError("Matcha geometry result count does not match the number of poses")
     # NaN is truthy in Python. Only an explicit pass counts as evidence.
     passed = {key: np.equal(values, True) for key, values in flags.items()}
     evaluated = [passed[key] | np.equal(values, False) for key, values in flags.items()]
-    if not np.logical_and.reduce(evaluated).any():
+    complete = np.logical_and.reduce(evaluated)
+    if not complete.any():
         raise ValueError("No pose has a complete set of geometry results")
+    if strict and not complete.all():
+        raise ValueError("Incomplete geometry results in stage trace")
+    return passed
+
+
+def _valid_poses(mol: Chem.Mol, positions: np.ndarray, checks: dict, *, trace=None):
+    passed = _geometry_flags(checks, len(positions), strict=trace is not None)
     failures = [f"{key}={int((~mask).sum())}" for key, mask in passed.items() if not mask.all()]
     poses = []
     for index, xyz in enumerate(positions):
-        if not all(mask[index] for mask in passed.values()):
+        accepted = all(mask[index] for mask in passed.values())
+        if trace is not None:
+            trace[index]["accepted"] = accepted
+        if not accepted:
             continue
         pose = Chem.Mol(mol)
         pose.GetConformer().SetPositions(np.asarray(xyz, dtype=np.float64))
         poses.append(pose)
     return poses, failures
+
+
+def _trace(stages, key, origin, xyz):
+    first, second = (stage[key] for stage in stages)
+    centers = np.stack(
+        [
+            [p["initial"] for p in first],
+            *[
+                [p["tr_pred_init"].reshape(3) + origin for p in samples]
+                for samples in (first, second)
+            ],
+            xyz.mean(axis=1),
+        ],
+        axis=1,
+    )
+    if centers.shape != (POSES, 4, 3) or not np.isfinite(centers).all():
+        raise ValueError(f"Invalid stage trace for {key}")
+    return [{"centers": row.tolist()} for row in centers]
 
 
 def _runtime(models: Path, device: str, inference: str, gpu_batch_tokens: int):
@@ -56,11 +86,18 @@ class MatchaBackend:
         *,
         inference: str = "matcha",
         gpu_batch_tokens: int = DEFAULT_GPU_BATCH_TOKENS,
+        search: str = "global",
+        trace_stages: bool = False,
     ):
         if not re.fullmatch(r"cuda(:[0-9]+)?", device):
             raise ValueError("Select one GPU with cuda or cuda:N")
         if inference not in INFERENCE_MODES or gpu_batch_tokens < 1:
             raise ValueError("Invalid inference mode or GPU batch size")
+        if search not in MODES or ((search != "global" or trace_stages) and inference != "batched"):
+            raise ValueError("Regional starts and stage tracing require --inference batched")
+        self._search = search
+        self._options = {"trace": True} if trace_stages else {}
+        self.traces = {} if trace_stages else None
         verify_models(models)
         self._runner = _runtime(models, device, inference, gpu_batch_tokens)
         self._seed = seed
@@ -76,6 +113,11 @@ class MatchaBackend:
             return {}
         digest = hashlib.sha256(receptor.read_bytes()).digest()
         if digest != self._receptor_hash:
+            if self._search != "global":
+                self._options.update(
+                    regions=np.asarray(plan(receptor), dtype=np.float32),
+                    restrain=self._search == "regional",
+                )
             self._protein = self._runner.protein(receptor)
             self._receptor_hash = digest
         protein = self._protein
@@ -84,8 +126,11 @@ class MatchaBackend:
             for key, mol in sorted(ligands.items())
         }
         predictions = None
+        stages = []
         for stage in (1, 2, 3):
-            predictions = self._runner.predict(stage, prepared, protein, predictions, self._seed)
+            predictions = self._runner.predict(
+                stage, prepared, protein, predictions, self._seed, **self._options
+            )
             if predictions.keys() != prepared.keys():
                 raise ValueError(f"Missing or unexpected ligand IDs at Matcha stage {stage}")
             for key, samples in predictions.items():
@@ -93,6 +138,8 @@ class MatchaBackend:
                     raise ValueError(
                         f"Matcha stage {stage} returned {len(samples)} samples for {key}, expected {POSES}"
                     )
+            if self.traces is not None and stage < 3:
+                stages.append(predictions)
         accepted = {}
         for key, ligand in prepared.items():
             self.rejections.pop(key, None)
@@ -101,11 +148,16 @@ class MatchaBackend:
             positions = np.stack(
                 [p["transformed_orig"] + p["full_protein_center"].reshape(1, 3) for p in samples]
             )
+            trace = None
+            if self.traces is not None:
+                trace = _trace(stages, key, protein.full_protein_center.reshape(3), positions)
             positions = positions[np.isfinite(positions).all(axis=(1, 2))]
             if not len(positions):
                 raise ValueError(f"No finite Matcha coordinates (nonfinite={POSES})")
             checks = self._runner.geometry(key, protein, ligand, positions)
-            accepted[key], failures = _valid_poses(ligand.orig_mol, positions, checks)
+            accepted[key], failures = _valid_poses(ligand.orig_mol, positions, checks, trace=trace)
+            if trace is not None:
+                self.traces[key] = trace
             if not accepted[key]:
                 if len(positions) < POSES:
                     failures.append(f"nonfinite={POSES - len(positions)}")

@@ -30,7 +30,7 @@ from .runs import (
     verified_records,
     verify_reports,
 )
-from .search import GLOBAL_POSES, RADIUS, plan
+from .search import GLOBAL_POSES, MODES, RADIUS, plan, validate_plan
 
 
 def _store(out, state):
@@ -49,9 +49,16 @@ def _new_folder(path):
 
 def _inference_options(args):
     # Preserve the manifest and backend call of the original Matcha path.
+    if args.inference != "batched" and (args.search != "global" or args.trace_stages):
+        raise ValueError("Regional starts and stage tracing require --inference batched")
     if args.inference == "matcha" and args.gpu_batch_tokens == DEFAULT_GPU_BATCH_TOKENS:
         return {}
-    return {"inference": args.inference, "gpu_batch_tokens": args.gpu_batch_tokens}
+    options = {"inference": args.inference, "gpu_batch_tokens": args.gpu_batch_tokens}
+    if args.search != "global":
+        options["search"] = args.search
+    if args.trace_stages:
+        options["trace_stages"] = True
+    return options
 
 
 def _settings(args):
@@ -81,6 +88,8 @@ def _state(args, rows):
         state = json.loads((out / MANIFEST).read_text())
         if "batches" not in state:
             raise ValueError("Resume requires the original prediction directory, not a reanalysis")
+        if args.search != "global":
+            settings["regions"] = plan(out / "receptor.pdb")
         if state["settings"] != settings or state["receptor_sha256"] != digest(
             out / "receptor.pdb"
         ):
@@ -88,6 +97,8 @@ def _state(args, rows):
         return state
     _new_folder(out)
     prepare_receptor(args.receptor, out / "receptor.pdb", args.chain)
+    if args.search != "global":
+        settings["regions"] = plan(out / "receptor.pdb")
     (out / "checkpoints").mkdir()
     state = {
         "settings": settings,
@@ -184,6 +195,7 @@ def analyze(args):
     pdb = args.run / "receptor.pdb"
     if original["receptor_sha256"] != digest(pdb):
         raise ValueError("Prepared receptor checksum mismatch")
+    validate_plan(original["settings"], pdb)
     records = list(verified_records(args.run, original))
     _new_folder(args.out)
     shutil.copyfile(pdb, args.out / "receptor.pdb")
@@ -221,6 +233,17 @@ def add_inference_arguments(command):
         type=_positive,
         default=DEFAULT_GPU_BATCH_TOKENS,
         help="GPU batch budget in receptor residues plus ligand atoms (default: %(default)s)",
+    )
+    command.add_argument(
+        "--search",
+        choices=MODES,
+        default="global",
+        help="Experimental batched search: seeded changes starts, regional also limits movement",
+    )
+    command.add_argument(
+        "--trace-stages",
+        action="store_true",
+        help="Save initial and per-stage centroids and geometry outcomes in batched checkpoints",
     )
 
 

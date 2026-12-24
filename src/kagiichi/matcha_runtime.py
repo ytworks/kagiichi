@@ -26,6 +26,7 @@ from transformers import AutoModelForMaskedLM, AutoTokenizer
 
 from .batched import BatchedMatchaModel, run_batched
 from .matcha import DEFAULT_GPU_BATCH_TOKENS, POSES
+from .search import place_sample
 
 # Matcha's PDBBind amino-acid vocabulary. Index zero is reserved for padding.
 _AMINO_ACIDS = {aa: index for index, aa in enumerate("ACDEFGHIKLMNPQRSTVWY", 1)}
@@ -121,7 +122,9 @@ class Runtime:
         ligand.orig_pos_before_augm = ligand.pos.copy()
         return ligand
 
-    def predict(self, stage, ligands, protein, previous, seed):
+    def predict(
+        self, stage, ligands, protein, previous, seed, *, regions=None, restrain=False, trace=False
+    ):
         # Seed by structure so changing the chunk size or splitting on failure
         # does not recycle the same orientation and translation for every chunk.
         seeds = {
@@ -135,13 +138,31 @@ class Runtime:
 
         def collate(rows):
             samples = []
-            for key, idx in rows:
+            # Keep the slot assigned to this pose even when a batch cuts across
+            # a molecule. A new augmentation rotates every sphere at each stage.
+            bounds = np.zeros((len(rows), 4), dtype=np.float32) if restrain else None
+            for i, (key, idx) in enumerate(rows):
                 if idx == 0:
                     np.random.seed(seeds[key])
                     torch.random.default_generator.manual_seed(seeds[key])
                 prior = None if previous is None else previous[key][idx]
-                samples.append(_sample(key, ligands[key], protein, stage, prior))
-            return complex_collate_fn(samples)
+                item = _sample(key, ligands[key], protein, stage, prior)
+                if regions is not None:
+                    center = place_sample(item, stage, idx, regions)
+                    if bounds is not None and center is not None:
+                        bounds[i] = (*center, 1)
+                samples.append(item)
+            data = complex_collate_fn(samples)
+            if regions is not None or trace:
+                data["strict"] = True
+            if bounds is not None:
+                data["bounds"] = torch.from_numpy(bounds)
+            if trace and stage == 1:
+                origin = protein.full_protein_center.reshape(3)
+                data["starts"] = [
+                    s.ligand.pos.mean(0) @ s.original_augm_rot + origin for s in samples
+                ]
+            return data
 
         # Preserve sample order. Bound padding independently of outer chunk size.
         keys = sorted(ligands, key=lambda k: len(ligands[k].pos))

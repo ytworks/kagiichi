@@ -164,6 +164,30 @@ class GateTests(unittest.TestCase):
                     path.write_text(json.dumps({**run, "settings": {**settings, key: value}}))
                 self.gate(self.original, expected_error=self.cases[0].pdb)
 
+    def test_gate_requires_matching_search_and_recomputed_regions(self):
+        from kagiichi.search import plan
+
+        paths = [self.original / case.pdb / cli.MANIFEST for case in self.cases]
+        run = json.loads(paths[0].read_text())
+        options = dict(
+            inference="batched",
+            gpu_batch_tokens=15000,
+            search="regional",
+            regions=plan(self.last / "receptor.pdb"),
+        )
+        settings = {**run["settings"], **options}
+        for path in paths:
+            path.write_text(json.dumps({**run, "settings": settings}))
+        self.gate(self.original, valid=True)
+        for changes in (
+            {"search": "seeded"},
+            {"trace_stages": True},
+            {"regions": [[5, 1, 0]]},
+        ):
+            paths[-1].write_text(json.dumps({**run, "settings": {**settings, **changes}}))
+            with self.subTest(changes=changes):
+                self.gate(self.original)
+
     def test_rejects_missing_or_changed_artifacts(self):
         for name in (
             "checkpoints/000001.json.gz",

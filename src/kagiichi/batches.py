@@ -79,6 +79,16 @@ def dock_batch(rows, seed, backend, receptor, target: Path):
             )
         for rec in records:
             outcomes = rec["variant_status"]
+            traces = getattr(backend, "traces", None)
+            if traces is not None:
+                # Consume only successful results from the final retry for each variant.
+                rec["trace"] = {}
+                for key in outcomes:
+                    trace = traces.pop(key, None)
+                    if key in predicted:
+                        if trace is None or len(trace) != POSES:
+                            raise ValueError(f"Incomplete stage trace for {key}")
+                        rec["trace"][key] = trace
             rejected = []
             for key, outcome in outcomes.items():
                 if outcome == "preparation_failed":
