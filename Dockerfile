@@ -15,6 +15,7 @@ RUN pip install -r docker/gpu.txt \
 COPY pyproject.toml LICENSE README.md ./
 COPY data/enamine/desalted.csv data/enamine/
 COPY scripts/fetch_models.py scripts/benchmark_gpcr.py scripts/
+COPY scripts/trace_gpcr.py scripts/compare_search.py scripts/
 COPY src/ src/
 RUN chmod 0755 scripts && chmod 0644 scripts/*.py \
     && pip install --no-deps . && pip check \
@@ -26,6 +27,8 @@ ENV USER=kagiichi
 USER 10003:10003
 RUN HOME=/tmp python scripts/fetch_models.py --help >/dev/null \
     && HOME=/tmp python scripts/benchmark_gpcr.py --help >/dev/null \
+    && HOME=/tmp python scripts/compare_search.py --help >/dev/null \
+    && HOME=/tmp kagiichi regions --help >/dev/null \
     && HOME=/tmp python -c "import torch; torch.compile(torch.nn.Identity())"
 USER root
 ENTRYPOINT ["python", "-m", "kagiichi"]

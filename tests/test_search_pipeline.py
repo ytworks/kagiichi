@@ -119,6 +119,7 @@ class SearchPipelineTests(unittest.TestCase):
                         row["centers"], [[x, 20, 30 + i] for x in range(10, 14)]
                     )
                     self.assertEqual(row["accepted"], key == "f0v0" and i == 5)
+                    self.assertEqual(row["checks"], dict.fromkeys(_FAST_CHECKS, row["accepted"]))
             self.assertEqual(main([*args, "--resume"]), 1)
             self.assertEqual(main([*args, "--resume", "--trace-stages"]), 0)
             self.assertEqual(main(["analyze", "--run", str(out), "--out", str(out / "replay")]), 0)

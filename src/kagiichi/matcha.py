@@ -43,6 +43,7 @@ def _valid_poses(mol: Chem.Mol, positions: np.ndarray, checks: dict, *, trace=No
         accepted = all(mask[index] for mask in passed.values())
         if trace is not None:
             trace[index]["accepted"] = accepted
+            trace[index]["checks"] = {k: bool(mask[index]) for k, mask in passed.items()}
         if not accepted:
             continue
         pose = Chem.Mol(mol)
