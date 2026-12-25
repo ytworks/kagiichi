@@ -5,7 +5,6 @@ import csv
 import hashlib
 import io
 import json
-import re
 from importlib.resources import files
 from pathlib import Path
 from string import Template
@@ -21,17 +20,22 @@ def _rows(path: Path) -> list[dict[str, str]]:
 
 
 def _poses(path: Path) -> list[dict[str, str]]:
-    # Only give the molecular graph to 3Dmol. SDF property blocks can override styles.
-    records = re.split(r"(?m)^\$\$\$\$[ \t]*(?:\n|$)", path.read_text(encoding="utf-8"))
     poses = []
-    for record in records:
-        if not record.strip():
-            continue
-        title, _, rest = record.partition("\n")
-        mol, end, _ = rest.partition("\nM  END")
-        if not end:
-            raise ValueError(f"Missing M  END in {path}")
-        poses.append({"id": title, "mol": f"Pose\n{mol}{end}\n"})
+    with path.open(encoding="utf-8") as stream:
+        # The title is a fragment ID and can itself be "$$$$".
+        for title in stream:
+            lines = []
+            for line in stream:
+                if line.rstrip() == "$$$$":
+                    break
+                lines.append(line)
+            if not lines and not title.strip():
+                continue
+            # Only give the molecular graph to 3Dmol. SDF properties can override styles.
+            mol, end, _ = "".join(lines).partition("\nM  END")
+            if not end:
+                raise ValueError(f"Missing M  END in {path}")
+            poses.append({"id": title.rstrip("\n"), "mol": f"Pose\n{mol}{end}\n"})
     return poses
 
 

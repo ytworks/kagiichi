@@ -69,6 +69,16 @@ class ViewerTests(unittest.TestCase):
     def test_receptor_only(self):
         self.assertEqual(self.report(), [])
 
+    def test_sdf_delimiter_as_fragment_id_keeps_the_complete_molecule(self):
+        self.add_site(1, 0)
+        titles = ["$$$$", "Z002", "$$$$"]
+        sdf = self.out / "sites/01/representative_poses.sdf"
+        sdf.write_text("".join(f"{title}\n{MOL}>  <label>\nvalue\n\n$$$$\n" for title in titles))
+        self.assertEqual(
+            self.report()[0]["poses"],
+            [{"id": title, "mol": "Pose\n" + MOL} for title in titles],
+        )
+
     def test_single_file_contains_every_site_and_original_ankyra_box(self):
         self.add_site(1, -4.5)
         self.add_site(2, 19.5)
