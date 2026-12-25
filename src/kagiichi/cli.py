@@ -238,7 +238,10 @@ def add_inference_arguments(command):
         "--search",
         choices=MODES,
         default="global",
-        help="Experimental batched search: seeded changes starts, regional also limits movement",
+        help=(
+            "Use %(default)s (default) for the primary site with all eight poses unrestricted. "
+            "Experimental seeded and regional searches require --inference batched."
+        ),
     )
     command.add_argument(
         "--trace-stages",

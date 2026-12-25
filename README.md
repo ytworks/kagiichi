@@ -6,7 +6,9 @@ kagiichi searches an entire receptor for small-molecule binding sites. It docks 
 
 **Noncommercial research.** Matcha code and [checkpoints](https://huggingface.co/LigandPro/Matcha) by Frolova et al. are licensed [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Cite the [paper](https://arxiv.org/abs/2510.14586) when using Matcha. The project's Apache-2.0 license applies to kagiichi's own code. Check the terms of any compound library before redistribution.
 
-**GPCR benchmark.** On four test receptors, [global search](docs/benchmark.md#cuda-全件評価の結果) found all four orthosteric sites at rank 1 and missed both allosteric sites. [Regional search](docs/gpcr/search.md#領域探索の全件評価) found one of two allosteric sites in the top five, but only one of four orthosteric sites in the top three. Neither met the combined target. Global search remains the default. This small test does not establish performance on other targets.
+**To find the primary site**, omit `--search`. Both standard inference and `--inference batched` use global search by default, with all eight poses unrestricted. The docking box for the top-ranked candidate is in `sites/01/box.csv` under the output directory.
+
+**GPCR benchmark.** On four test receptors, [global search](docs/benchmark.md#cuda-全件評価の結果) found all four orthosteric sites at rank 1 and missed both allosteric sites. [Regional search](docs/gpcr/search.md#領域探索の全件評価) found one of two allosteric sites in the top five, but only one of four orthosteric sites in the top three. Neither met the combined target. This small test does not establish performance on other targets.
 
 ## Running on one GPU
 

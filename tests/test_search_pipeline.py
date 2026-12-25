@@ -88,6 +88,21 @@ class SearchPipelineTests(unittest.TestCase):
                 self.assertFalse(self.out.exists())
         self.factory.assert_not_called()
 
+    def test_omitting_search_runs_global_and_resumes_as_global(self):
+        for name, options in (("default", []), ("batched", ["--inference", "batched"])):
+            with self.subTest(name=name):
+                out = self.root / name
+                args = [*self.args, "--out", str(out), *options]
+                self.runtime.calls.clear()
+                self.assertEqual(main(args), 0)
+                run = json.loads((out / MANIFEST).read_text())
+                self.assertEqual(run["settings"]["poses_per_variant"], 8)
+                self.assertNotIn("regions", run["settings"])
+                self.assertEqual(self.runtime.calls, [(1, {}), (2, {}), (3, {})])
+                self.runtime.calls.clear()
+                self.assertEqual(main([*args, "--resume", "--search", "global"]), 0)
+                self.assertEqual(self.runtime.calls, [])
+
     def test_trace_keeps_rejections_and_matches_accepted_final_pose(self):
         for mode in ("global", "seeded", "regional"):
             out = self.root / mode
