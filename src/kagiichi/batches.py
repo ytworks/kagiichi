@@ -10,7 +10,7 @@ import numpy as np
 from rdkit import Chem
 
 from .density import Pose
-from .library import embed, identity, parse_fragment, variants
+from .library import embed, identity, parse_fragment, scaffold_for_parent, variants
 from .matcha import POSES
 
 STATUS = ("id", "status", "variants", "valid_poses", "reason")
@@ -136,17 +136,23 @@ def load_batch(target, expected_ids):
     return records
 
 
-def has_legacy_identity(record) -> bool:
-    """Old parent CXSMILES may carry atom maps (e.g. [OH:1]) or ABS groups (|a:1|)."""
-    return re.search(r":\d+\]|a:", record.get("parent", "")) is not None
-
-
 def _normalized_record(record):
-    if not has_legacy_identity(record):
+    # Use the saved parent, since a pose represents only one stereoisomer.
+    parent = record.get("parent", "")
+    if re.search(r":\d+\]|a:", parent):  # [OH:1] or |a:1|
+        parent, scaffold = identity(parse_fragment(parent))
+    elif "[" in record.get("scaffold", ""):
+        # Older scaffolds can retain bracketed hydrogens (e.g. [CH]=C1CCCCC1).
+        scaffold = scaffold_for_parent(parent)
+        if scaffold == record["scaffold"]:
+            return record
+    else:
         return record
-    # A pose represents one stereoisomer, so recover both keys from the saved parent.
-    parent, scaffold = identity(parse_fragment(record["parent"]))
     return dict(record, parent=parent, scaffold=scaffold)
+
+
+def has_legacy_identity(record) -> bool:
+    return _normalized_record(record) is not record
 
 
 def read_poses(records):

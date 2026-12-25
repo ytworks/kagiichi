@@ -52,6 +52,12 @@ def parse_fragment(smiles: str) -> Chem.Mol:
     return mol
 
 
+def scaffold_for_parent(parent: str) -> str:
+    # Reparse the canonical parent so spelling a hydrogen explicitly on a
+    # side-chain atom cannot change its valence after Murcko pruning.
+    return MurckoScaffold.MurckoScaffoldSmiles(smiles=parent) or parent
+
+
 def identity(mol: Chem.Mol) -> tuple[str, str]:
     """Ignore map labels and redundant ABS groups while retaining stereochemistry."""
     mol = Chem.RWMol(mol)
@@ -66,7 +72,7 @@ def identity(mol: Chem.Mol) -> tuple[str, str]:
     parent = Chem.MolToCXSmiles(
         mol, Chem.SmilesWriteParams(), Chem.CXSmilesFields.CX_ENHANCEDSTEREO
     )
-    return parent, MurckoScaffold.MurckoScaffoldSmiles(mol=mol) or parent
+    return parent, scaffold_for_parent(parent)
 
 
 def variants(mol: Chem.Mol) -> list[Chem.Mol]:

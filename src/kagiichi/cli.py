@@ -32,7 +32,7 @@ from .runs import (
 )
 from .search import GLOBAL_POSES, MODES, RADIUS, plan, validate_plan
 
-REPORT_VERSION = 2  # Parent votes ignore atom maps and explicit absolute stereo groups.
+REPORT_VERSION = 3  # Both votes and scaffolds use the canonical parent.
 
 
 def _store(out, state):

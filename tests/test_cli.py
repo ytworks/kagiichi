@@ -115,6 +115,21 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(manifest["sites"], 0)
         self.assertFalse((self.out / "sites/01/kagiana.csv").exists())
 
+    def test_explicit_hydrogen_on_a_mapped_atom_cannot_create_a_fifth_scaffold(self):
+        # The first two fragments are dropped by the backend. The rest span four ring sizes.
+        rows = ["CCO", "CCN"] + [
+            "C" * chain + "C=C1" + "C" * (ring - 1) + "1"
+            for ring in range(4, 8)
+            for chain in range(1, 6)
+        ]
+        rows[12] = "C[CH:1]=C1CCCCC1"
+        self.csv.write_text("ID,SMILES\n" + "".join(f"{i},{s}\n" for i, s in enumerate(rows)))
+        with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()):
+            self.assertEqual(main(self.cmd), 0)
+        manifest = json.loads((self.out / "run_manifest.json").read_text())
+        self.assertEqual(manifest["accepted_poses"], 20)
+        self.assertEqual(manifest["sites"], 0)
+
     def test_resume_of_legacy_reports_only_flags_affected_labels(self):
         original = self.csv.read_text()
         for label, expected in (("21", 0), ("$$$$", 1)):

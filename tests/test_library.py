@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from rdkit import Chem
 
 from kagiichi.batches import read_poses
+from kagiichi.density import weights
 from kagiichi.library import (
     DEFAULT_LIBRARY,
     embed,
@@ -21,6 +22,8 @@ class LibraryTests(unittest.TestCase):
         for annotated, plain in (
             ("CC[OH:1]", "CCO"),
             ("O[c:23]1ccccc1", "Oc1ccccc1"),
+            ("C[CH:1]=C1CCCCC1", "CC=C1CCCCC1"),
+            ("C[CH]=C1CCCCC1", "CC=C1CCCCC1"),
             ("O[C@](F)([CH3:1])[CH3:2]", "OC(F)(C)C"),
             ("C[C@H](O)F |a:1|", "C[C@H](O)F"),
             ("C[C@H](O)[C@@H](N)F |a:1,&1:3|", "C[C@H](O)[C@@H](N)F |&1:3|"),
@@ -45,6 +48,20 @@ class LibraryTests(unittest.TestCase):
         poses = list(read_poses(records))
         self.assertEqual({(p.parent, p.scaffold) for p in poses}, {(parent, parent)})
         self.assertAlmostEqual(sum(p.share for p in poses), 1)
+
+    def test_saved_scaffold_is_consistent_for_both_orders_of_the_same_parent(self):
+        parent = "CC=C1CCCCC1"
+        mol = Chem.RemoveAllHs(embed(parse_fragment(parent), 777))
+        group = {"mol": Chem.MolToMolBlock(mol), "xyz": [mol.GetConformer().GetPositions()] * POSES}
+        records = [
+            {"id": str(i), "parent": parent, "scaffold": s, "variants": 1, "poses": [group]}
+            for i, s in enumerate(("C=C1CCCCC1", "[CH]=C1CCCCC1"))
+        ]
+        for order in (records, records[::-1]):
+            with self.subTest(first=order[0]["id"]):
+                poses = list(read_poses(order))
+                self.assertEqual({p.scaffold for p in poses}, {"C=C1CCCCC1"})
+                self.assertAlmostEqual(sum(weights(poses)), 1)
 
     def test_enhanced_stereochemistry(self):
         entries = read_library(DEFAULT_LIBRARY)
