@@ -125,6 +125,34 @@ class GateTests(unittest.TestCase):
                 csv.writer(stream).writerows(rows)
         self.gate(self.original)
 
+    def test_diagnostic_scoring_checks_report_hashes_and_legacy_site_counts(self):
+        sites = self.last / "sites.csv"
+        rows = sites.read_bytes().splitlines(keepends=True)
+        manifest = self.last / cli.MANIFEST
+        run = json.loads(manifest.read_text())
+        self.assertEqual(len(benchmark.read_sites(self.last)), 2)
+        sites.write_bytes(b"".join(rows) + b"\n")
+        with self.subTest(change="hash"), self.assertRaisesRegex(ValueError, "Reports changed"):
+            benchmark.score(self.root, self.original, self.cases[-1])
+        for legacy in (False, True):
+            if legacy:
+                # The first reports predate hashes but still recorded the number of sites.
+                del run["reports"]
+                manifest.write_text(json.dumps(run))
+                self.assertEqual(len(benchmark.read_sites(self.last)), 2)
+            for remaining in (0, 1):
+                sites.write_bytes(b"".join(rows[: remaining + 1]))
+                with (
+                    self.subTest(legacy=legacy, remaining=remaining),
+                    self.assertRaisesRegex(ValueError, "Site count"),
+                ):
+                    benchmark.score(self.root, self.original, self.cases[-1])
+            sites.write_bytes(b"".join(rows))
+        del run["sites"]
+        manifest.write_text(json.dumps(run))
+        with self.assertRaisesRegex(ValueError, "Site count"):
+            benchmark.read_sites(self.last)
+
     def test_rejects_mixed_inference_and_batch_sizes_before_reading_any_ligands(self):
         path = self.last / cli.MANIFEST
         run = json.loads(path.read_text())

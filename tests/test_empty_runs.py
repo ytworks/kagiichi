@@ -100,6 +100,58 @@ class EmptyRunTests(unittest.TestCase):
         self.assertEqual(state["variant_counts"], {"preparation_failed": 2, "geometry_rejected": 1})
         self.assertIn("preparation_failed", self.errors.getvalue())
 
+    def test_all_rejected_requires_consistent_status_numbers(self):
+        # A parse failure has zero variants. A rejected fragment can also have a
+        # sibling that failed preparation, so fragment and variant counts differ.
+        self.out.mkdir(parents=True)
+        run = {
+            "state": "no_valid_poses",
+            "total": 2,
+            "completed": 2,
+            "accepted_poses": 0,
+            "counts": {"geometry_rejected": 1, "preparation_failed": 1},
+            "variant_counts": {"geometry_rejected": 1, "preparation_failed": 1},
+        }
+        (self.out / cli.MANIFEST).write_text(json.dumps(run))
+        status = self.out / "fragment_status.csv"
+        rows = (
+            "id,status,variants,valid_poses,reason\n"
+            "A,geometry_rejected,2,0,f0v0: embedding failed\n"
+            "B,preparation_failed,0,0,invalid smiles\n"
+        )
+        status.write_text(rows)
+        self.assertEqual(benchmark.read_sites(self.out), [])
+        for numbers in ("2,1", ",0", "0,0", "-1,0", "x,0", "2,", "2,-1", "2,0.5", "1,0"):
+            status.write_text(rows.replace("2,0", numbers))
+            with self.subTest(numbers=numbers), self.assertRaises(ValueError):
+                benchmark.read_sites(self.out)
+        status.write_text(rows.replace("0,0,invalid", "0,1,invalid"))
+        with self.assertRaises(ValueError):
+            benchmark.read_sites(self.out)
+        for uid in ("", "A"):
+            status.write_text(rows.replace("B,preparation_failed", f"{uid},preparation_failed"))
+            with self.subTest(uid=uid), self.assertRaises(ValueError):
+                benchmark.read_sites(self.out)
+        status.write_text(rows)
+        (self.out / cli.MANIFEST).write_text(json.dumps({**run, "sites": 1}))
+        with self.assertRaises(ValueError):
+            benchmark.read_sites(self.out)
+
+    def test_zero_sites_can_have_accepted_poses_but_the_total_must_match(self):
+        class AcceptOne:
+            def dock(self, ligands, receptor, scratch):
+                return {k: [Chem.RemoveAllHs(v)] for k, v in ligands.items()}
+
+        self.assertEqual(self.benchmark(AcceptOne(), "--split", "dev"), 0)
+        manifest = self.out / cli.MANIFEST
+        run = json.loads(manifest.read_text())
+        self.assertEqual((run["sites"], run["accepted_poses"]), (0, 1))
+        self.assertEqual(benchmark.read_sites(self.out), [])
+        for changes in ({"accepted_poses": 2}, {"variant_counts": {"geometry_rejected": 1}}):
+            manifest.write_text(json.dumps({**run, **changes}))
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                benchmark.read_sites(self.out)
+
     def test_mixed_stereo_inference_failure_is_not_a_geometry_miss(self):
         self.library.write_text("ID,SMILES\nmixed,C[C@H](O)F |&1:1|\n")
         with patch.object(cli, "MatchaBackend", return_value=MixedFailure()):

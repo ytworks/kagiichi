@@ -16,6 +16,8 @@ def geometry_miss(state, out: Path):
     """At least one variant was evaluated and no attempted inference failed."""
     if state.get("state") != "no_valid_poses" or state.get("accepted_poses") != 0:
         return False
+    if state.get("sites", 0) != 0:
+        raise ValueError(f"{out.name}: sites recorded without accepted poses")
     counts = state.get("counts", {})
     variants = state.get("variant_counts", counts)  # Earlier runs have only per-fragment totals.
     for group in (counts, variants):
@@ -26,10 +28,24 @@ def geometry_miss(state, out: Path):
             or not group.get("geometry_rejected")
         ):
             return False
-    if state.get("completed") != state.get("total") or state.get("total") != sum(counts.values()):
-        return False
     check_empty_prediction(state, out)
     return True
+
+
+def _status_numbers(row, out):
+    if not row["variants"].isdecimal() or not row["valid_poses"].isdecimal():
+        raise ValueError(f"{out.name}: invalid fragment counts for {row['id']}")
+    n, poses = int(row["variants"]), int(row["valid_poses"])
+    outcome = row["status"]
+    # Parsing can fail before stereoisomer enumeration, leaving zero variants.
+    if (
+        outcome not in {"ok", "partial", "geometry_rejected", "preparation_failed"}
+        or (not n and outcome != "preparation_failed")
+        or (poses > 0) != (outcome in {"ok", "partial"})
+        or poses > (n - int(outcome == "partial")) * POSES
+    ):
+        raise ValueError(f"{out.name}: inconsistent fragment counts for {row['id']}")
+    return n, poses
 
 
 def check_empty_prediction(state, out: Path):
@@ -41,26 +57,57 @@ def check_empty_prediction(state, out: Path):
     if not status.is_file():
         raise ValueError(f"Missing {status}. Cannot verify empty prediction.")
     observed = Counter()
+    seen = set()
+    total_variants = accepted = failed_preparation = 0
+    minimum_ok = maximum_ok = 0
     with status.open(encoding="utf-8", newline="") as stream:
         for row in csv.DictReader(stream, strict=True):
             if None in row or any(row.get(field) is None for field in STATUS):
                 raise ValueError(f"{out.name}: incomplete fragment status record")
+            if not row["id"].strip() or row["id"] in seen:
+                raise ValueError(f"{out.name}: missing or duplicate fragment ID")
+            seen.add(row["id"])
             outcome = row["status"]
             observed[outcome] += 1
             if outcome == "inference_failed":
                 raise ValueError(f"{out.name}: inference failures in empty prediction")
+            n, poses = _status_numbers(row, out)
+            total_variants += n
+            accepted += poses
+            minimum_ok += (poses + POSES - 1) // POSES
+            maximum_ok += min(poses, n - int(outcome == "partial"))
+            if outcome == "preparation_failed":
+                failed_preparation += n
             # Older runs could classify a numerical failure or a failed sibling
             # variant as a geometry rejection. Ambiguous records need a rerun.
             reason = row["reason"]
             if outcome == "geometry_rejected" and f"nonfinite={POSES}" in reason:
                 raise ValueError(f"{out.name}: no finite coordinates. Rerun prediction.")
             if "variant_counts" not in state and (
-                outcome == "partial"
-                or (outcome == "geometry_rejected" and row["variants"] != "1" and reason)
+                outcome == "partial" or (outcome == "geometry_rejected" and n != 1 and reason)
             ):
                 raise ValueError(f"{out.name}: ambiguous legacy stereo failure. Rerun prediction.")
-    if not observed or observed != state.get("counts"):
+    if (
+        not observed
+        or observed != state.get("counts")
+        or any(type(state.get(k)) is not int for k in ("total", "completed", "accepted_poses"))
+        or observed.total() != state.get("completed")
+        or observed.total() != state.get("total")
+        or accepted != state.get("accepted_poses")
+        or bool(accepted) != (state["state"] == "complete")
+    ):
         raise ValueError(f"{out.name}: fragment status counts differ from manifest")
+    # Sibling variants can have different outcomes. The CSV constrains the
+    # per-outcome counts but does not generally determine them exactly.
+    if "variant_counts" in state and (
+        not variants.keys() <= {"ok", "geometry_rejected", "preparation_failed", "inference_failed"}
+        or not all(type(n) is int and n >= 0 for n in variants.values())
+        or sum(variants.values()) != total_variants
+        or variants.get("geometry_rejected", 0) < observed["geometry_rejected"]
+        or variants.get("preparation_failed", 0) < failed_preparation + observed["partial"]
+        or not minimum_ok <= variants.get("ok", 0) <= maximum_ok
+    ):
+        raise ValueError(f"{out.name}: variant counts differ from manifest")
 
 
 def digest(path):

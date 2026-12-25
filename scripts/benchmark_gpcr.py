@@ -19,7 +19,13 @@ from kagiichi.cli import add_inference_arguments
 from kagiichi.library import DEFAULT_LIBRARY, read_library
 from kagiichi.matcha import DEFAULT_GPU_BATCH_TOKENS, INFERENCE_MODES
 from kagiichi.receptor import write_receptor
-from kagiichi.runs import MANIFEST, check_empty_prediction, geometry_miss, verify_prediction
+from kagiichi.runs import (
+    MANIFEST,
+    check_empty_prediction,
+    geometry_miss,
+    verify_prediction,
+    verify_reports,
+)
 from kagiichi.search import validate_plan
 
 
@@ -200,8 +206,13 @@ def read_sites(directory: Path) -> list[Site]:
             raise ValueError(f"{directory.name}: prediction incomplete or failed. Check {manifest}")
     fields = {"X", "Y", "Z", "DX", "DY", "DZ"}
     rows = _read_csv(directory / "sites.csv", fields | {"rank"})
-    if not rows and run is not None:
-        check_empty_prediction(run, directory)
+    if run is not None:
+        if "reports" in run:
+            verify_reports(directory, run)
+        elif type(run.get("sites")) is not int or run["sites"] != len(rows):
+            raise ValueError(f"{directory.name}: Site count differs from manifest")
+        if not rows:
+            check_empty_prediction(run, directory)
     sites = []
     for rank, row in enumerate(rows[: max(TOP_K)], 1):
         if int(row["rank"]) != rank:
