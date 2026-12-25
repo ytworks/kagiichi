@@ -43,7 +43,7 @@ uv run --locked kagiichi regions --receptor benchmarks/gpcr/receptors/7TRP.pdb \
 
 ## GPU での試験手順
 
-今回の実装に対しては GPU 未実施。[手順](../../README.ja.md#gpu-1枚での実行)に従って
+[手順](../../README.ja.md#gpu-1枚での実行)に従って
 今回のソースでイメージをビルドし、固定版の重みを取得する。下の例は1枚で順番に処理する。
 受容体以外の構造データは推論コンテナに渡さない。初回は64件で経路を確認し、規模を増やす
 場合は別の出力先にする。中断時は同じ条件で同じディレクトリを再指定する。
@@ -60,7 +60,7 @@ for mode in global seeded regional; do
     -v "$PWD/benchmarks/gpcr/receptors/7TRP.pdb:/input/7TRP.pdb:ro" \
     -v "$RUN:/results" kagiichi:0.1 predict \
     --receptor /input/7TRP.pdb --out "/results/$mode/7TRP" \
-    --inference batched --gpu-batch-tokens 15000 --seed 777 --limit 64 \
+    --inference batched --gpu-batch-tokens 60000 --seed 777 --limit 64 \
     --search "$mode" --trace-stages --allow-geometry-miss --resume
 done
 uv run --locked python scripts/compare_search.py --predictions "$RUN"
@@ -110,3 +110,39 @@ ESM2 の重みを照合して使った。本番の推論 CLI は引き続き CUD
 では8件すべてで受容体との原子間衝突と体積の重なりを検出した。採用された11ポーズは
 すべて別の領域にあった。入力8件は候補の最低支持数20構造に届かず、全方式とも候補は0件。
 本試験の目的は処理の確認であり、精度改善の有無を判定するには標本が小さい。
+
+## CUDA での8枚並列実行
+
+`489f0e1` のビルド対象とテストのファイル、標準ライブラリ、原本6件、受容体6件を
+ハッシュで照合し、Linux amd64 で Docker イメージを作成した。イメージ ID は
+`sha256:c5061d521eb55c0e9e4802f1b48faac20551f76aecaf8390427cc5a39940951f`。
+モデルの8ファイルを照合し、CUDA で公式版と高速版を比較するテスト2件と、全30ステップの
+重心を追う CPU テスト1件が通った。
+
+RTX PRO 6000 Blackwell Server Edition を1コンテナに1枚ずつ公開した。
+全コンテナで論理デバイスは `cuda:0`、バッチ上限60,000トークン、256件ごとに保存、
+シード777、`--trace-stages` を指定した。上の手順の3方式を 7TRP で同時に実行し、
+残りの5枚で他の5構造に `regional` を実行した。予測中は各コンテナに対象の受容体だけを
+読み取り専用で渡し、実測リガンドとの照合は別の CPU コンテナで行った。
+
+### 各64件の試走
+
+[8件の実行記録](search-cuda64-runs.csv)のとおり、全方式で各67異性体、536ポーズ。
+前処理と推論の失敗は0件。各チェックポイントの採否、座標、領域制約を手元でも照合した。
+Docker と手元で 7TRP の比較 CSV はバイト単位で一致した。6構造の集計 JSON も一致し、
+個別指標の最大差は特徴点の距離で 0.000000000000004 Å 未満だった。
+
+| 7TRP の方式 | 初期の IUE 近傍 | 第1段 | 第2段 | 最終段 | 検査後の IUE 近傍 | 検査通過数（全体） |
+| --- | --- | --- | --- | --- | --- | --- |
+| global | 0 | 1 | 0 | 0 | 0 | 0/536 |
+| seeded | 67 | 6 | 3 | 1 | 0 | 0/536 |
+| regional | 67 | 67 | 67 | 67 | 0 | 92/536 |
+
+領域制約をかけた IUE 近傍の67ポーズのうち、最終段で33件が球面上にあった。
+受容体との原子間衝突が66件、体積の重なりが65件あり、通過した92件は別の領域だった。
+[段階別集計](search-cuda64-stages.csv)、[検査の内訳](search-cuda64-geometry.csv)、
+[7TRP のボックス採点](search-cuda64-7TRP.csv)を参照。
+
+[領域探索の試走](search-cuda64-regional.csv)で、評価用の主部位は Top-3 で1/4、
+アロステリック部位は Top-5 で1/2だった。9EJZ の A1BKS は3位、DCA 2.21 Å で全重原子が
+箱に収まった。64件の試走と全件評価は出力先を分け、試走は正式な精度判定から除外した。

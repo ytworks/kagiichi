@@ -43,7 +43,7 @@ For faster inference, add `--inference batched`. This [Matcha adaptation](src/ka
 
 The default `--search global` keeps all eight poses unrestricted. With `--inference batched`, `--search seeded` starts up to six poses in distinct surface depressions. `--search regional` uses the same starts and keeps each assigned centroid within 4 Å of its center at every step. At least two poses still explore the whole protein. Use `--trace-stages` with batched inference to record all stage centroids and four geometry checks, including rejected poses.
 
-Preview the centers on CPU without weights. These coordinates guide sampling. Only final poses passing the geometry checks contribute to predicted sites. Check for concentration at the sphere boundary when interpreting the [7TRP comparison](docs/gpcr/search.md). Accuracy on GPU remains untested for both experimental modes.
+Preview the centers on CPU without weights. These coordinates guide sampling. Only final poses passing the geometry checks contribute to predicted sites. Check for concentration at the sphere boundary when interpreting the [7TRP comparison](docs/gpcr/search.md). A CUDA trial on 64 fragments per receptor is documented separately from the full benchmark.
 
 ```bash
 uv run --locked kagiichi regions --receptor protein.pdb --out results/regions.csv
