@@ -18,3 +18,8 @@ Enamine_*.zip
 # Local review notes and artifacts
 /review-output/
 .DS_Store
+
+# Local inference files
+/results/
+/models/
+/benchmarks/

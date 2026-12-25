@@ -1,0 +1,9 @@
+mode,pdb,state,total,fragments,ok_fragments,partial_fragments,variants,ok_variants,geometry_rejected_variants,preparation_failed_variants,inference_failed_variants,traced_poses,accepted_poses,constrained_poses,final_boundary_poses,sites,batches,batch_seconds,analysis_seconds,manifest_sha256
+regional,2RH1,complete,64,64,42,0,67,44,23,0,0,536,86,402,209,1,1,21.749,0.363,52a6ead0fa1ad90b74f264c36acde52b5adfee2a8b7630094d22f037f8240862
+regional,7TRP,complete,64,64,49,0,67,52,15,0,0,536,92,402,83,2,1,21.100,0.44,4fb561f70d7d4345a5add1139f445fe6bf3d525b58b88ca9b7f4e5a4e4ae0a03
+regional,9M1H,complete,64,64,58,0,67,61,6,0,0,536,114,402,236,2,1,21.733,0.436,54ec528ec1b7524c41be2c32848843749b00199e701cb6cbb8457762c1940107
+regional,9EBI,complete,64,64,43,0,67,46,21,0,0,536,95,402,106,3,1,21.007,0.376,c2f0227ab42aa2203a9c99d2e5e24a3f69a3730787dee808989abf54e2638dd0
+regional,7X2F,complete,64,64,43,0,67,44,23,0,0,536,79,402,195,1,1,21.717,0.264,ecba3fedacb922f6370703c37e2c0be9278a469c2d0f8110c99e527ba408c44b
+regional,9EJZ,complete,64,64,52,0,67,54,13,0,0,536,102,402,80,3,1,22.044,0.593,43b4c06871fd524a3ce8b88af6f9b694418b71f6e44960c53f8c14da22e8a8f2
+global,7TRP,no_valid_poses,64,64,0,0,67,0,67,0,0,536,0,0,0,0,1,20.911,,6af19f32c3dac64d0e00ee0cfc9f85bfc46cc6fa71008f3d0efe2c9aafc124d5
+seeded,7TRP,no_valid_poses,64,64,0,0,67,0,67,0,0,536,0,0,0,0,1,21.410,,b6fa87d52ead8e81f689ded222acbc3edc3e6af7981562728b08f731f95e4ae9

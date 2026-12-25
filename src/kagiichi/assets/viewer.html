@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'none'; script-src $hashes; worker-src blob:; style-src 'unsafe-inline'; img-src data: blob:; base-uri 'none'; form-action 'none'">
+  <title>Kagiichi · Binding sites</title>
+  <style>$css</style>
+</head>
+<body>
+  <header>
+    <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true" fill="none"
+         stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M4 10 16 3 28 10v12l-12 7L4 22z M4 10l12 7 12-7M16 17v12"/>
+      <circle cx="16" cy="17" r="3.8" fill="currentColor"/>
+    </svg>
+    <strong>Kagiichi</strong>
+    <h1>Binding sites</h1>
+    <span id="protein-summary"></span>
+  </header>
+  <main>
+    <aside aria-label="Site controls">
+      <section>
+        <h2>Ranked sites <span class="count" id="site-count"></span></h2>
+        <div id="ranking"></div>
+        <p id="empty" hidden>No site passed the clustering criteria. You can still explore the receptor.</p>
+      </section>
+      <section class="site-only">
+        <h2>Docking box <span class="unit">Å</span></h2>
+        <table aria-label="Box center and edge lengths in angstroms">
+          <thead><tr><td></td><th>X</th><th>Y</th><th>Z</th></tr></thead>
+          <tbody id="coordinates"></tbody>
+        </table>
+        <div class="actions">
+          <button id="copy" title="Copy the six box values as a CSV row">Copy values</button>
+          <a id="download" download="box.csv">
+            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5">
+              <path d="M8 1v9m-4-4 4 4 4-4M2 11v3h12v-3"/>
+            </svg>
+            box.csv
+          </a>
+        </div>
+        <input id="copy-manually" aria-label="Select and copy box coordinates" readonly hidden>
+      </section>
+      <section>
+        <h2>Protein</h2>
+        <div id="style" role="group" aria-label="Protein representation">
+          <button aria-pressed="true" data-style="cartoon">Cartoon</button>
+          <button aria-pressed="false" data-style="surface">Surface</button>
+          <button aria-pressed="false" data-style="stick">Stick</button>
+        </div>
+        <div class="layers site-only">
+          <label><input type="checkbox" id="box" checked>Docking box</label>
+          <label><input type="checkbox" id="features" checked>Pharmacophores</label>
+          <label><input type="checkbox" id="contacts">Residue sticks</label>
+          <label><input type="checkbox" id="labels">Residue labels</label>
+        </div>
+      </section>
+      <section class="site-only">
+        <label class="heading">
+          <input type="checkbox" id="poses">Representative poses
+          <span class="count" id="pose-count"></span>
+        </label>
+        <div id="pose-list" hidden></div>
+      </section>
+      <details class="site-only">
+        <summary>Nearby residues <span class="count" id="residue-count"></span></summary>
+        <div id="residue-list"></div>
+      </details>
+    </aside>
+    <div id="stage">
+      <div id="scene" aria-label="Interactive 3D receptor"></div>
+      <div class="toolbar">
+        <div id="selection" class="site-only" aria-live="polite"></div>
+        <div class="camera">
+          <button id="whole">Whole protein</button>
+          <button class="site-only" id="focus">Focus site</button>
+          <button id="reset" title="Reset rotation and zoom" aria-label="Reset view">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"
+                 stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.6">
+              <path d="M2 2v5h5M2 7a6 6 0 1 1 1 5"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="status" role="status" hidden></div>
+      <div id="overlay">
+        <div id="point" hidden>
+          <button id="close" aria-label="Close feature details">×</button>
+          <strong id="point-name"></strong>
+          <p id="point-geometry"></p>
+          <p id="point-support"></p>
+          <p id="point-residues"></p>
+        </div>
+        <div id="legend" aria-label="Filter pharmacophore types"></div>
+        <footer>
+          <span>Drag to rotate &nbsp; · &nbsp; Ctrl + drag to pan &nbsp; · &nbsp; Scroll to zoom</span>
+          <span>3Dmol.js 2.5.5</span>
+        </footer>
+      </div>
+      <noscript>Enable JavaScript to view this 3D structure.</noscript>
+    </div>
+  </main>
+  <script id="results" type="application/json">$data</script>
+  <script>$library</script>
+  <script>$script</script>
+</body>
+</html>

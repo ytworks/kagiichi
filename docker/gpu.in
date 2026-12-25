@@ -1,0 +1,6 @@
+torch==2.9.1
+torchvision==0.24.1
+prody==2.6.1
+posebusters==0.6.5
+pandas==2.3.3
+matcha @ https://github.com/LigandPro/Matcha/archive/24f1578d5e5d56a5b81d0e9ca9a7563596fcfa7f.zip

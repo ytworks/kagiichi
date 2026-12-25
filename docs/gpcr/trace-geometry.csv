@@ -1,0 +1,7 @@
+pdb,sample,poses,accepted,failed_not_too_far_away,failed_no_internal_clash,failed_no_clashes,failed_no_volume_clash
+7TRP,blind,536,0,0,11,536,511
+7TRP,control,32,1,0,0,31,30
+7X2F,blind,536,25,0,12,511,388
+7X2F,control,5,0,0,0,5,3
+9EJZ,blind,536,1,0,12,534,534
+9EJZ,control,86,0,0,1,86,85

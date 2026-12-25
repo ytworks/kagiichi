@@ -6,3 +6,32 @@ line-length = 100
 select = ["E", "W", "F", "I", "B", "UP", "SIM", "RUF"]
 # 行の折り返しは formatter に任せ、日本語の全角記号を許可する。
 ignore = ["E501", "RUF001", "RUF002", "RUF003"]
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "kagiichi"
+version = "0.1.0"
+description = "Map protein binding sites from fragment docking ensembles"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "rdkit==2026.9.3",
+    "gemmi>=0.7,<0.8",
+    "numpy>=2.3.5,<3",
+    "scipy>=1.16.3,<2",
+    "scikit-image>=0.26,<0.28",
+]
+
+[project.optional-dependencies]
+compare = ["scikit-learn>=1.8,<2"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/kagiichi"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"data/enamine/desalted.csv" = "kagiichi/desalted.csv"
+
+[project.scripts]
+kagiichi = "kagiichi.cli:main"

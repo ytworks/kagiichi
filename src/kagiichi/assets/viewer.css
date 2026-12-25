@@ -1,0 +1,127 @@
+:root {
+  --ink: #142d3d;
+  --muted: #516878;
+  --accent: #006b5f;
+  --rule: #d9e3e8;
+  --night: #101e2e;
+  --mint: #65e6c3;
+  --mono: ui-monospace, "SFMono-Regular", Consolas, monospace;
+  color: var(--ink);
+  font: 14px/1.45 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { margin: 0; height: 100vh; height: 100dvh; display: flex; flex-direction: column }
+header { display: flex; align-items: center; padding: 14px 22px; border-bottom: 1px solid var(--rule) }
+header svg { color: var(--accent) }
+header strong { font-size: 20px; letter-spacing: -.8px; margin-left: 8px }
+h1 { font-size: 15px; font-weight: 500; padding-left: 18px; margin: 0 0 0 18px; border-left: 1px solid var(--rule) }
+#protein-summary { margin-left: auto; font-size: 13px; color: var(--muted) }
+main { flex: 1; min-height: 0; display: grid; grid-template-columns: clamp(340px, 28vw, 400px) minmax(0, 1fr) }
+aside { overflow: auto; scrollbar-width: thin }
+section, details { padding: 16px 20px; border-bottom: 1px solid var(--rule) }
+h2, summary, .heading { font-size: 15px; font-weight: 650; letter-spacing: -.25px; margin: 0 }
+h2 { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px }
+.unit { color: var(--muted); font-size: 13px }
+.count { font: 12px var(--mono); border-radius: 5px; color: var(--muted); background: #eff4f6; padding: 3px 7px }
+summary .count { margin-left: 6px }
+button, a, label, summary, input[type=checkbox] { cursor: pointer }
+button, a {
+  color: inherit; font: inherit; font-size: 13px; font-weight: 550; padding: 7px 10px;
+  border: 1px solid #c8d6dd; border-radius: 7px; background: white; text-decoration: none;
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+}
+button:hover { background: #f0f5f7 }
+button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible {
+  outline: 3px solid #1b9ddd; outline-offset: 2px;
+}
+#ranking { display: grid; gap: 4px }
+.rank {
+  display: grid; grid-template-columns: minmax(55px, .75fr) 1fr 1fr 1fr;
+  text-align: right; align-items: center; padding: 7px 9px; font-size: 13px;
+  border-color: transparent; font-weight: 500;
+}
+.rank:first-child { font-size: 11px; color: var(--muted); padding-block: 0 3px; gap: 6px }
+.rank :first-child { text-align: left }
+.rank[aria-pressed=true] { background: #e7f6f1; color: #005c52; border-color: #77bfac }
+.rank[aria-pressed=true] strong::before { content: "●"; margin-right: 6px; font-size: 9px }
+table { width: 100%; border-collapse: collapse; font: 12.5px/1.85 var(--mono); text-align: right }
+th { font: 500 12px system-ui, sans-serif; color: var(--muted) }
+tbody th { text-align: left }
+.actions { display: flex; gap: 8px; margin-top: 11px }
+.actions > * { flex: 1 }
+#download { background: var(--accent); border-color: var(--accent); color: white }
+#download:hover { background: #07534d }
+#copy-manually { margin-top: 8px; width: 100%; font: 12px var(--mono) }
+#style { display: flex; border: 1px solid var(--rule); border-radius: 8px; background: #eef3f5; padding: 3px }
+#style button { flex: 1; border: 0; background: transparent; color: var(--muted); padding-block: 5px }
+#style button[aria-pressed=true] { color: var(--accent); background: white; box-shadow: 0 1px 4px #10294025 }
+#style button:hover { color: var(--accent) }
+.layers, #pose-list { margin-top: 14px; display: grid; grid-template-columns: 1fr 1fr; gap: 10px 4px; font-size: 13px }
+label { display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; min-width: 0 }
+input[type=checkbox] { width: 16px; height: 16px; margin: 0; flex: none; accent-color: var(--accent) }
+.heading .count { margin-left: auto }
+#pose-list, #residue-list { font: 12px/1.6 var(--mono) }
+#residue-list { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px }
+#residue-list button { padding: 2px 6px; font: inherit; border-radius: 4px }
+#residue-list button[aria-pressed=true] { background: var(--accent); color: white }
+#empty { color: var(--muted); margin: 0 }
+#stage { position: relative; background: var(--night); color: white; isolation: isolate; overflow: hidden }
+#scene { position: absolute; inset: 0; touch-action: none }
+.toolbar, #overlay {
+  position: absolute; inset: 18px 20px auto; display: flex; align-items: center;
+  pointer-events: none; gap: 10px; z-index: 2;
+}
+.toolbar { justify-content: space-between }
+.camera { margin-left: auto; display: flex; gap: 6px }
+#stage button, #point {
+  background: #102438ed; border-color: #42576b; color: #f2f9ff; pointer-events: auto;
+}
+#stage button:hover { background: #2b445a }
+#selection { font-size: 14px; text-shadow: 0 1px 5px #061629; font-weight: 600 }
+#selection strong { color: var(--mint); margin-right: 12px }
+#status, noscript {
+  position: absolute; left: 50%; top: 20%; transform: translate(-50%, -50%);
+  background: #243b51; padding: 10px 15px; border-radius: 8px; z-index: 3; text-align: center;
+}
+#overlay { inset: auto 20px 15px; flex-direction: column; gap: 12px }
+#point {
+  position: relative; align-self: flex-start; max-width: min(100%, 395px); border: 1px solid #42576b;
+  padding: 12px 32px 12px 14px; border-radius: 10px; overflow-wrap: anywhere;
+}
+#point p { font-size: 12px; color: #cee1ed; margin: 4px 0 0 }
+#point #close { position: absolute; top: 0; right: 0; font: 20px/1 sans-serif; border: 0; background: transparent }
+#point-geometry { font-family: var(--mono) }
+#legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px }
+#legend button { font-size: 12px; padding: 5px 9px; font-weight: 450 }
+#legend button[aria-pressed=false] { opacity: .62; text-decoration: line-through }
+#legend i { width: 10px; height: 10px; border-radius: 50% }
+footer { display: flex; justify-content: space-between; color: #b1c3d3; width: 100%; font-size: 12px }
+@media (max-width: 940px) {
+  #selection span, footer span:last-child { display: none }
+}
+@media (max-width: 750px) {
+  header { padding: 8px 14px }
+  header strong { font-size: 17px }
+  h1 { padding-left: 12px; margin-left: 12px; font-size: 14px }
+  #protein-summary, footer { display: none }
+  main { grid-template-columns: 100%; grid-template-rows: 54% minmax(0, 1fr) }
+  #stage { grid-row: 1 }
+  section, details { padding: 12px 16px }
+  .toolbar { inset: 9px 10px auto }
+  #overlay { inset: auto 9px 9px; gap: 6px }
+  .camera { gap: 4px }
+  .camera button { font-size: 12px; padding: 6px 8px }
+  #selection strong { margin-right: 0; font-size: 12px }
+  #legend { gap: 4px }
+  #legend button { font-size: 11px; padding: 3px 7px }
+  #point { max-height: 108px; overflow: auto }
+}
+@media (max-height: 500px) and (orientation: landscape) {
+  header, footer, #selection { display: none }
+  main { grid-template-columns: min(46vw, 322px) minmax(0, 1fr); grid-template-rows: 100% }
+  #stage { grid-column: 2 }
+  .toolbar { inset: 8px 10px auto }
+  .camera button { padding: 5px 8px; font-size: 12px }
+}

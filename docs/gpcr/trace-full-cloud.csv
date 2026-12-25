@@ -1,0 +1,4 @@
+pdb,accepted,main_within_2,main_max_dca,allo_within_4,allo_min_dca,poses_from_fully_rejected_variants,failed_not_too_far_away,failed_no_internal_clash,failed_no_clashes,failed_no_volume_clash
+7TRP,1639,1639,1.999801,0,8.723689,251824,0,3546,251817,244345
+7X2F,15308,15308,1.597676,0,25.265701,206920,0,3589,206880,154515
+9EJZ,353,353,1.578807,0,19.855433,256344,0,3997,256312,254957
