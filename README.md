@@ -6,7 +6,7 @@ kagiichi searches an entire receptor for small-molecule binding sites. It docks 
 
 **Noncommercial research.** Matcha code and [checkpoints](https://huggingface.co/LigandPro/Matcha) by Frolova et al. are licensed [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). Cite the [paper](https://arxiv.org/abs/2510.14586) when using Matcha. The project's Apache-2.0 license applies to kagiichi's own code. Check the terms of any compound library before redistribution.
 
-**GPCR benchmark.** In the [full-library CUDA evaluation](docs/benchmark.md#cuda-全件評価の結果), the only predicted site on each of four test receptors matched the orthosteric ligand and contained all its heavy atoms. Both allosteric sites were missed, so the run failed the combined accuracy target. This small test does not establish performance on other targets.
+**GPCR benchmark.** On four test receptors, [global search](docs/benchmark.md#cuda-全件評価の結果) found all four orthosteric sites at rank 1 and missed both allosteric sites. [Regional search](docs/gpcr/search.md#領域探索の全件評価) found one of two allosteric sites in the top five, but only one of four orthosteric sites in the top three. Neither met the combined target. Global search remains the default. This small test does not establish performance on other targets.
 
 ## Running on one GPU
 
@@ -43,7 +43,7 @@ For faster inference, add `--inference batched`. This [Matcha adaptation](src/ka
 
 The default `--search global` keeps all eight poses unrestricted. With `--inference batched`, `--search seeded` starts up to six poses in distinct surface depressions. `--search regional` uses the same starts and keeps each assigned centroid within 4 Å of its center at every step. At least two poses still explore the whole protein. Use `--trace-stages` with batched inference to record all stage centroids and four geometry checks, including rejected poses.
 
-Preview the centers on CPU without weights. These coordinates guide sampling. Only final poses passing the geometry checks contribute to predicted sites. Check for concentration at the sphere boundary when interpreting the [7TRP comparison](docs/gpcr/search.md). A CUDA trial on 64 fragments per receptor is documented separately from the full benchmark.
+Preview the centers on CPU without weights. These coordinates guide sampling. Only final poses passing the geometry checks contribute to predicted sites. In the [full-library 7TRP comparison](docs/gpcr/search.md#7trp-の全件比較), regional search retained 473 poses near the allosteric ligand. The corresponding site ranked sixth, outside the top five.
 
 ```bash
 uv run --locked kagiichi regions --receptor protein.pdb --out results/regions.csv
