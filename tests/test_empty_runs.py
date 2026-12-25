@@ -137,6 +137,26 @@ class EmptyRunTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             benchmark.read_sites(self.out)
 
+    def test_all_rejected_checks_each_saved_fragment_even_if_totals_match(self):
+        self.library.write_text("ID,SMILES\nA,CCO\nB,C[C@H](O)F |&1:1|\n")
+        self.assertEqual(self.benchmark(RejectAll(), "--split", "dev"), 0)
+        self.assertEqual(benchmark.read_sites(self.out), [])
+        status = self.out / "fragment_status.csv"
+        original = status.read_text()
+        self.assertIn("A,geometry_rejected,1,0,", original)
+        self.assertIn("B,geometry_rejected,2,0,", original)
+        swapped = original.replace("A,geometry_rejected,1", "A,geometry_rejected,2").replace(
+            "B,geometry_rejected,2", "B,geometry_rejected,1"
+        )
+        for change, data in (
+            ("id", original.replace("A,geometry", "other,geometry")),
+            ("variants", swapped),
+            ("reason", original.replace("1,0,", "1,0,changed")),
+        ):
+            status.write_text(data)
+            with self.subTest(change=change), self.assertRaisesRegex(ValueError, "checkpoint"):
+                benchmark.read_sites(self.out)
+
     def test_zero_sites_can_have_accepted_poses_but_the_total_must_match(self):
         class AcceptOne:
             def dock(self, ligands, receptor, scratch):

@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 from collections import Counter
+from itertools import repeat
 from pathlib import Path
 
 from .batches import STATUS, load_batch
@@ -60,8 +61,15 @@ def check_empty_prediction(state, out: Path):
     seen = set()
     total_variants = accepted = failed_preparation = 0
     minimum_ok = maximum_ok = 0
+    # All-rejected runs have no report hashes. Compare their CSV to each
+    # checkpoint in order, including the ID and reason, even when totals agree.
+    check_batches = "batches" in state and (
+        "reports" not in state or state["state"] == "no_valid_poses"
+    )
+    records = verified_records(out, state) if check_batches else repeat(None)
     with status.open(encoding="utf-8", newline="") as stream:
-        for row in csv.DictReader(stream, strict=True):
+        rows = csv.DictReader(stream, strict=True)
+        for row, record in zip(rows, records, strict=check_batches):
             if None in row or any(row.get(field) is None for field in STATUS):
                 raise ValueError(f"{out.name}: incomplete fragment status record")
             if not row["id"].strip() or row["id"] in seen:
@@ -72,6 +80,10 @@ def check_empty_prediction(state, out: Path):
             if outcome == "inference_failed":
                 raise ValueError(f"{out.name}: inference failures in empty prediction")
             n, poses = _status_numbers(row, out)
+            if record is not None and any(row[k] != str(record.get(k, "")) for k in STATUS):
+                raise ValueError(
+                    f"{out.name}: fragment status differs from checkpoint for {row['id']}"
+                )
             total_variants += n
             accepted += poses
             minimum_ok += (poses + POSES - 1) // POSES
