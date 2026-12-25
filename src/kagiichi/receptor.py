@@ -83,6 +83,12 @@ def write_receptor(
                 continue
             if len(chain.name) > 1:
                 raise ValueError(f"Chain {chain.name!r} cannot be represented by a PDB chain ID")
+            # All consumers must read the same four-column decimal residue number.
+            number = residue.seqid.num
+            if number is None or not -999 <= number <= 9999:
+                raise ValueError(
+                    f"Residue {chain.name}:{residue.seqid} requires a PDB number from -999 to 9999"
+                )
             for atom in clean:
                 if not all(math.isfinite(x) and -999.999 <= x <= 9999.999 for x in atom.pos):
                     raise ValueError(f"Invalid PDB coordinate in {chain.name}:{residue.seqid}")
@@ -104,6 +110,16 @@ def write_receptor(
     options = gemmi.PdbWriteOptions()
     options.cryst1_record = False
     destination.write_text(structure.make_pdb_string(options), encoding="ascii")
+
+
+def check_pdb_numbering(path: Path) -> None:
+    """Older runs could write hybrid-36 numbers that readers interpret differently."""
+    with path.open(encoding="ascii") as stream:
+        for line in stream:
+            if line.startswith("ATOM  ") and not line[22:26].strip().removeprefix("-").isdigit():
+                raise ValueError(
+                    f"Invalid PDB residue number {line[22:26]!r}. Rerun with a renumbered receptor."
+                )
 
 
 def prepare_receptor(source: Path, destination: Path, chains: list[str] | None = None) -> None:

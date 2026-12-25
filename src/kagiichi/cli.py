@@ -19,7 +19,7 @@ from .batches import STATUS, dock_batch, load_batch, read_poses
 from .library import DEFAULT_LIBRARY, read_library
 from .matcha import DEFAULT_GPU_BATCH_TOKENS, INFERENCE_MODES, POSES, MatchaBackend
 from .matcha_models import ESM_WEIGHTS, MATCHA_COMMIT, MATCHA_WEIGHTS
-from .receptor import prepare_receptor
+from .receptor import check_pdb_numbering, prepare_receptor
 from .report import report, write_rows
 from .runs import (
     MANIFEST,
@@ -88,6 +88,7 @@ def _state(args, rows):
         state = json.loads((out / MANIFEST).read_text())
         if "batches" not in state:
             raise ValueError("Resume requires the original prediction directory, not a reanalysis")
+        check_pdb_numbering(out / "receptor.pdb")
         if args.search != "global":
             settings["regions"] = plan(out / "receptor.pdb")
         if state["settings"] != settings or state["receptor_sha256"] != digest(
@@ -195,6 +196,7 @@ def analyze(args):
     pdb = args.run / "receptor.pdb"
     if original["receptor_sha256"] != digest(pdb):
         raise ValueError("Prepared receptor checksum mismatch")
+    check_pdb_numbering(pdb)
     validate_plan(original["settings"], pdb)
     records = list(verified_records(args.run, original))
     _new_folder(args.out)

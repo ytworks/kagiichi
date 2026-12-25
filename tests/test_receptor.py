@@ -101,6 +101,26 @@ class ReceptorTests(unittest.TestCase):
         prepare_receptor(self.out, second)
         self.assertEqual(self.out.read_bytes(), second.read_bytes())
 
+    def test_mmcif_author_numbers_must_fit_the_selected_pdb_residues(self):
+        structure = gemmi.read_structure(str(self.source))
+        cif = self.source.with_suffix(".cif")
+        for number in (-1000, 10000):
+            with self.subTest(number=number):
+                structure[0]["R"][0].seqid = gemmi.SeqId(number, "A")
+                structure.make_mmcif_document().write_file(str(cif))
+                with self.assertRaisesRegex(ValueError, f"R:{number}A"):
+                    prepare_receptor(cif, self.out)
+                self.assertFalse(self.out.exists())
+
+        # A number outside the selected chains does not affect the output.
+        structure[0]["Z"][0].seqid = gemmi.SeqId(10000, " ")
+        for number in (-999, 9999):
+            with self.subTest(number=number):
+                structure[0]["R"][0].seqid = gemmi.SeqId(number, "A")
+                structure.make_mmcif_document().write_file(str(cif))
+                prepare_receptor(cif, self.out, ["R"])
+                self.assertEqual(self.out.read_text().splitlines()[0][21:27], f"R{number}A")
+
     def test_reject_unknown_chain_empty_input_and_input_overwrite(self):
         with self.assertRaisesRegex(ValueError, "Z2"):
             prepare_receptor(self.source, self.out, ["R", "Z2"])

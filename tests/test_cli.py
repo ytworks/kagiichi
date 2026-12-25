@@ -15,6 +15,7 @@ import numpy as np
 from rdkit import Chem
 
 from kagiichi.cli import main
+from kagiichi.runs import digest
 
 PDB = "ATOM      1  CA  ALA A  10       9.000 -20.000   3.000  1.00 25.00           C\nEND\n"
 
@@ -162,6 +163,26 @@ class PipelineTests(unittest.TestCase):
             defaults = ["--inference", "matcha", "--gpu-batch-tokens", "15000"]
             self.assertEqual(main([*self.cmd, "--resume", *defaults]), 0)
             self.assertFalse(set(backend.calls[0]) & set(calls[0]))
+
+    def test_resume_and_reanalysis_refuse_legacy_nondecimal_pdb_numbers(self):
+        with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()):
+            self.assertEqual(main(self.cmd), 0)
+        receptor = self.out / "receptor.pdb"
+        original = receptor.read_text()
+        path = self.out / "run_manifest.json"
+        manifest = json.loads(path.read_text())
+        for field in ("A000", "9RIG"):
+            replay = ["analyze", "--run", str(self.out), "--out", str(self.root / field)]
+            receptor.write_text(original[:22] + field + original[26:])
+            manifest["receptor_sha256"] = digest(receptor)
+            path.write_text(json.dumps(manifest))
+            for cmd in ([*self.cmd, "--resume"], replay):
+                with (
+                    self.subTest(field=field, command=cmd[0]),
+                    redirect_stderr(io.StringIO()) as log,
+                ):
+                    self.assertEqual(main(cmd), 1)
+                    self.assertIn("residue number", log.getvalue())
 
     def test_resume_rejects_reanalysis_and_missing_reports(self):
         with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()):

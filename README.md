@@ -33,7 +33,7 @@ docker run --rm --user "$(id -u):$(id -g)" -e HOME=/tmp \
   --receptor /input/protein.pdb --out /results/run --device cuda:0 --top-k 5 --seed 777
 ```
 
-The first model of a PDB or mmCIF is used. Standard protein residues with a Cα are kept in the original frame. Remove fusion domains and unwanted partner chains before running or select author chains with repeated `--chain` options. An external `--library` must be a mounted CSV with unique `z_id,smiles` or `ID,SMILES` rows. Provide desalted molecules in the desired charge states.
+The first model of a PDB or mmCIF is used. Standard protein residues with a Cα are kept in the original frame. Selected residues must have author numbers between −999 and 9999 so their numbers fit the four decimal columns in the prepared PDB. Remove fusion domains and unwanted partner chains before running or select author chains with repeated `--chain` options. An external `--library` must be a mounted CSV with unique `z_id,smiles` or `ID,SMILES` rows. Provide desalted molecules in the desired charge states.
 
 Add `--resume` to the same invocation to continue. The default `--batch-size 256` controls checkpoint frequency. Failed batches are split. Check `fragment_status.csv` for preparation failures, inference failures, partial variants and rejected poses. For a variant with no retained pose, `reason` lists rejection counts by check. One pose may fail multiple checks. The checkpoints record the outcome of each stereo variant. `run_manifest.json` summarizes outcomes by fragment in `counts` and by variant in `variant_counts`. Completed runs also check report integrity on resume. If files are missing or changed, use `analyze` with a fresh output path. Changes to settings or input data require a new run.
 
