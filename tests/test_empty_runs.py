@@ -156,6 +156,14 @@ class EmptyRunTests(unittest.TestCase):
             status.write_text(data)
             with self.subTest(change=change), self.assertRaisesRegex(ValueError, "checkpoint"):
                 benchmark.read_sites(self.out)
+        status.write_text(original)
+        manifest = self.out / cli.MANIFEST
+        run = json.loads(manifest.read_text())
+        self.assertEqual(run["variant_counts"], {"geometry_rejected": 3})
+        run["variant_counts"] = {"geometry_rejected": 2, "preparation_failed": 1}
+        manifest.write_text(json.dumps(run))
+        with self.assertRaisesRegex(ValueError, "checkpoint"):
+            benchmark.read_sites(self.out)
 
     def test_zero_sites_can_have_accepted_poses_but_the_total_must_match(self):
         class AcceptOne:

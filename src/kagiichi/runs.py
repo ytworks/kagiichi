@@ -67,6 +67,7 @@ def check_empty_prediction(state, out: Path):
         "reports" not in state or state["state"] == "no_valid_poses"
     )
     records = verified_records(out, state) if check_batches else repeat(None)
+    saved_variants = Counter()
     with status.open(encoding="utf-8", newline="") as stream:
         rows = csv.DictReader(stream, strict=True)
         for row, record in zip(rows, records, strict=check_batches):
@@ -80,10 +81,12 @@ def check_empty_prediction(state, out: Path):
             if outcome == "inference_failed":
                 raise ValueError(f"{out.name}: inference failures in empty prediction")
             n, poses = _status_numbers(row, out)
-            if record is not None and any(row[k] != str(record.get(k, "")) for k in STATUS):
-                raise ValueError(
-                    f"{out.name}: fragment status differs from checkpoint for {row['id']}"
-                )
+            if record is not None:
+                if any(row[k] != str(record.get(k, "")) for k in STATUS):
+                    raise ValueError(
+                        f"{out.name}: fragment status differs from checkpoint for {row['id']}"
+                    )
+                saved_variants.update(record.get("variant_status", {}).values())
             total_variants += n
             accepted += poses
             minimum_ok += (poses + POSES - 1) // POSES
@@ -109,6 +112,8 @@ def check_empty_prediction(state, out: Path):
         or bool(accepted) != (state["state"] == "complete")
     ):
         raise ValueError(f"{out.name}: fragment status counts differ from manifest")
+    if check_batches and "variant_counts" in state and saved_variants != variants:
+        raise ValueError(f"{out.name}: variant counts differ from checkpoints")
     # Sibling variants can have different outcomes. The CSV constrains the
     # per-outcome counts but does not generally determine them exactly.
     if "variant_counts" in state and (
