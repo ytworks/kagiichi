@@ -2,6 +2,7 @@
 
 import gzip
 import json
+import re
 import tempfile
 from pathlib import Path
 
@@ -135,9 +136,23 @@ def load_batch(target, expected_ids):
     return records
 
 
+def has_legacy_identity(record) -> bool:
+    """Old parent CXSMILES may carry atom maps (e.g. [OH:1]) or ABS groups (|a:1|)."""
+    return re.search(r":\d+\]|a:", record.get("parent", "")) is not None
+
+
+def _normalized_record(record):
+    if not has_legacy_identity(record):
+        return record
+    # A pose represents one stereoisomer, so recover both keys from the saved parent.
+    parent, scaffold = identity(parse_fragment(record["parent"]))
+    return dict(record, parent=parent, scaffold=scaffold)
+
+
 def read_poses(records):
     from collections import Counter
 
+    records = [_normalized_record(rec) for rec in records]
     copies = Counter(rec.get("parent") for rec in records)
     for rec in records:
         for group in rec["poses"]:

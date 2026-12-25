@@ -104,6 +104,63 @@ class PipelineTests(unittest.TestCase):
         (self.out / "checkpoints/000000.json.gz").write_bytes(b"truncated")
         self.assertEqual(main([*self.cmd, "--resume"]), 1)
 
+    def test_map_labels_cannot_create_a_site_or_query(self):
+        self.csv.write_text("ID,SMILES\n" + "".join(f"{i},OCC[OH:{i}]\n" for i in range(1, 23)))
+        with patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()) as backend:
+            self.assertEqual(main(self.cmd), 0)
+            self.assertEqual(main([*self.cmd, "--resume"]), 0)
+            backend.assert_called_once()
+        manifest = json.loads((self.out / "run_manifest.json").read_text())
+        self.assertEqual(manifest["accepted_poses"], 20)
+        self.assertEqual(manifest["sites"], 0)
+        self.assertFalse((self.out / "sites/01/kagiana.csv").exists())
+
+    def test_resume_of_legacy_reports_only_flags_affected_labels(self):
+        original = self.csv.read_text()
+        for label, expected in (("21", 0), ("$$$$", 1)):
+            with (
+                self.subTest(label=label),
+                patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()),
+            ):
+                self.csv.write_text(original.replace("\n21,", f"\n{label},"))
+                out = self.root / f"legacy-{expected}"
+                cmd = [*self.cmd, "--out", str(out)]
+                self.assertEqual(main(cmd), 0)
+                self.assertEqual(main([*cmd, "--resume"]), 0)
+                path = out / "run_manifest.json"
+                manifest = json.loads(path.read_text())
+                manifest.pop("report_version", None)
+                path.write_text(json.dumps(manifest))
+                self.assertEqual(main([*cmd, "--resume"]), expected)
+
+    def test_old_mapped_reports_require_reanalysis_without_repeating_docking(self):
+        self.csv.write_text("ID,SMILES\n" + "".join(f"{i},OCC[OH:{i}]\n" for i in range(1, 23)))
+        # Older batches used the mapped SMILES as both keys for acyclic molecules.
+        with (
+            patch("kagiichi.cli.MatchaBackend", return_value=FixedBackend()),
+            patch("kagiichi.batches.identity", side_effect=lambda m: (Chem.MolToSmiles(m),) * 2),
+        ):
+            self.assertEqual(main(self.cmd), 0)
+        path = self.out / "run_manifest.json"
+        manifest = json.loads(path.read_text())
+        manifest.pop("report_version", None)
+        path.write_text(json.dumps(manifest))
+        resume = [*self.cmd, "--resume"]
+        replay = self.root / "replay"
+        with patch("kagiichi.cli.MatchaBackend") as backend:
+            with redirect_stderr(io.StringIO()) as log:
+                self.assertEqual(main(resume), 1)
+            self.assertIn("analyze", log.getvalue())
+            self.assertEqual(main(["analyze", "--run", str(self.out), "--out", str(replay)]), 0)
+            self.assertEqual(json.loads((replay / path.name).read_text())["sites"], 0)
+            # A run interrupted before analysis can finish in place with its old batches.
+            manifest["state"] = "analyzing"
+            path.write_text(json.dumps(manifest))
+            self.assertEqual(main(resume), 0)
+            self.assertEqual(json.loads(path.read_text())["sites"], 0)
+            self.assertEqual(main(resume), 0)
+            backend.assert_not_called()
+
     def test_inference_options_are_recorded_and_passed_to_the_backend(self):
         self.csv.write_text("ID,SMILES\nA,CCO\nB,CCN\nC,CCC\n")
         for mode, tokens in (("matcha", 30000), ("batched", 15000), ("batched", 30000)):

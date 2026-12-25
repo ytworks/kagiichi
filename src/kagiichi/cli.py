@@ -15,7 +15,7 @@ from pathlib import Path
 from rdkit import rdBase
 
 from . import __version__
-from .batches import STATUS, dock_batch, load_batch, read_poses
+from .batches import STATUS, dock_batch, has_legacy_identity, load_batch, read_poses
 from .library import DEFAULT_LIBRARY, read_library
 from .matcha import DEFAULT_GPU_BATCH_TOKENS, INFERENCE_MODES, POSES, MatchaBackend
 from .matcha_models import ESM_WEIGHTS, MATCHA_COMMIT, MATCHA_WEIGHTS
@@ -31,6 +31,8 @@ from .runs import (
     verify_reports,
 )
 from .search import GLOBAL_POSES, MODES, RADIUS, plan, validate_plan
+
+REPORT_VERSION = 2  # Parent votes ignore atom maps and explicit absolute stereo groups.
 
 
 def _store(out, state):
@@ -136,6 +138,7 @@ def _finish(out, state, records, top_k, method, *, allow_geometry_miss=False):
     start = time.monotonic()
     summary = report(out, poses, seed=state["settings"]["seed"], top_k=top_k, method=method)
     state["reports"] = report_hashes(out, summary["sites"])
+    state["report_version"] = REPORT_VERSION
     state.update(summary, state="complete", analysis_seconds=round(time.monotonic() - start, 3))
     _store(out, state)
     print(json.dumps({"out": str(out), **summary}, ensure_ascii=False))
@@ -183,6 +186,13 @@ def predict(args):
             print(f"{len(records)}/{len(rows)} fragments processed", file=sys.stderr, flush=True)
     if state["state"] == "complete":
         verify_reports(out, state, require_hashes=False)
+        if state.get("report_version", 1) < REPORT_VERSION and any(
+            has_legacy_identity(rec) or rec["id"] == "$$$$" for rec in records
+        ):
+            raise ValueError(
+                "Legacy fragment labels may affect these reports. "
+                "Run kagiichi analyze into a new directory."
+            )
         print(json.dumps({"out": str(out), "sites": state["sites"], "resumed": True}))
         return
     _finish(out, state, records, args.top_k, "kde", allow_geometry_miss=args.allow_geometry_miss)

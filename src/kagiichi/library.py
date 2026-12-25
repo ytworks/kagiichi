@@ -53,7 +53,16 @@ def parse_fragment(smiles: str) -> Chem.Mol:
 
 
 def identity(mol: Chem.Mol) -> tuple[str, str]:
-    """Canonical parent identity retains enhanced stereo. Acyclics get their own group."""
+    """Ignore map labels and redundant ABS groups while retaining stereochemistry."""
+    mol = Chem.RWMol(mol)
+    mapped = [atom for atom in mol.GetAtoms() if atom.HasProp("molAtomMapNumber")]
+    if mapped:
+        for atom in mapped:
+            atom.SetAtomMapNum(0)
+        # Two substituents distinguished only by map labels are now identical.
+        Chem.AssignStereochemistry(mol, cleanIt=True, force=True)
+    absolute = Chem.StereoGroupType.STEREO_ABSOLUTE
+    mol.SetStereoGroups([g for g in mol.GetStereoGroups() if g.GetGroupType() != absolute])
     parent = Chem.MolToCXSmiles(
         mol, Chem.SmilesWriteParams(), Chem.CXSmilesFields.CX_ENHANCEDSTEREO
     )
